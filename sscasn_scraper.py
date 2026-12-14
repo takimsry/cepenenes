@@ -152,6 +152,77 @@ SKB_INFO = {
     },
 }
 
+# Ordered from most specific (Papua provinces, Kepulauan, regional units) to general
+PROV_RULES = [
+    ("Papua Barat Daya", [r"\bpapua barat daya\b", r"\bsorong\b", r"\braja ampat\b", r"\bmaybrat\b", r"\btambrauw\b"]),
+    ("Papua Pegunungan", [r"\bpapua pegunungan\b", r"\bjayawijaya\b", r"\bwamena\b", r"\byahukimo\b", r"\blanny jaya\b", r"\bnduga\b", r"\btolikara\b", r"\byalimo\b", r"\bpegunungan bintang\b", r"\bmamberamo tengah\b"]),
+    ("Papua Tengah", [r"\bpapua tengah\b", r"\bnabire\b", r"\bmimika\b", r"\btimika\b", r"\bpaniai\b", r"\bpuncak\b", r"\bintan jaya\b", r"\bdogiyai\b", r"\bdeiyai\b"]),
+    ("Papua Selatan", [r"\bpapua selatan\b", r"\bmerauke\b", r"\bboven digoel\b", r"\bmappi\b", r"\basmat\b", r"\bwasur\b", r"\bmusamus\b"]),
+    ("Papua Barat", [r"\bpapua barat\b", r"\bmanokwari\b", r"\bfakfak\b", r"\bkaimana\b", r"\bteluk bintuni\b", r"\bteluk wondama\b", r"\bpegunungan arfak\b", r"\bteluk cendrawasih\b", r"\bpengelolaan hutan lestari wilayah xvii\b", r"\bpemantapan kawasan hutan wilayah xvii\b"]),
+    ("Papua", [r"\bpapua\b", r"\bjayapura\b", r"\bbiak\b", r"\bsarmi\b", r"\bkeerom\b", r"\byapen\b", r"\bwaropen\b", r"\bsupiori\b", r"\bmamberamo\b", r"\bmemberamo\b", r"\blorentz\b", r"\bcenderawasih\b", r"\bpemantapan kawasan hutan wilayah x\b"]),
+    ("Kepulauan Bangka Belitung", [r"\bbangka belitung\b", r"\bbabel\b", r"\bpangkal ?pinang\b", r"\bbelitung\b", r"\bbangka\b"]),
+    ("Kepulauan Riau", [r"\bkepulauan riau\b", r"\bkepri\b", r"\btanjung ?pinang\b", r"\bbatam\b", r"\bbintan\b", r"\bkarimun\b", r"\bnatuna\b", r"\blingga\b", r"\banambas\b", r"\bsei jang duriangkang\b", r"\bpemantapan kawasan hutan wilayah xii\b"]),
+    ("Nusa Tenggara Barat", [r"\bnusa tenggara barat\b", r"\bntb\b", r"\bmataram\b", r"\blombok\b", r"\bsumbawa\b", r"\bbima\b", r"\bdompu\b", r"\brinjani\b", r"\btambora\b", r"\bmoyo satonda\b", r"\bdodokan moyosari\b"]),
+    ("Nusa Tenggara Timur", [r"\bnusa tenggara timur\b", r"\bntt\b", r"\bkupang\b", r"\btimor tengah\b", r"\bbelu\b", r"\balor\b", r"\bflores\b", r"\bsikka\b", r"\bende\b", r"\bngada\b", r"\bmanggarai\b", r"\bsumba\b", r"\blemba?ta\b", r"\brote\b", r"\bsabu\b", r"\bmalaka\b", r"\bkomodo\b", r"\bkelimutu\b", r"\bmanupeu\b", r"\blaiwangi\b", r"\blabuan bajo\b", r"\bmutis\b", r"\bnusa cendana\b", r"\bbenain noelmina\b", r"\bpemantapan kawasan hutan wilayah xiv\b"]),
+    ("Sumatera Utara", [r"\bsumatera utara\b", r"\bsumut\b", r"\bmedan\b", r"\bbinjai\b", r"\bdeli serdang\b", r"\bpematang ?siantar\b", r"\btebing tinggi\b", r"\btanjung ?balai\b", r"\bsibolga\b", r"\bpadang ?sidimpuan\b", r"\bgunungsitoli\b", r"\blangkat\b", r"\bkaro\b", r"\bsimalungun\b", r"\basahan\b", r"\blabuhan ?batu\b", r"\btapanuli\b", r"\btoba\b", r"\bsamosir\b", r"\bnias\b", r"\bmandailing\b", r"\bdairi\b", r"\bhumbang\b", r"\bpakpak\b", r"\bserdang bedagai\b", r"\bbatu bara\b", r"\bbatang gadis\b", r"\bgunung leuser\b", r"\bwampu sei ular\b", r"\bpenegakan hukum kehutanan wilayah sumatera\b", r"\bpenyuluhan dan pengembangan sumber daya manusia wilayah i\b", r"\bpengelolaan hutan lestari wilayah ii\b", r"\bbidang bangunan dan listrik\b", r"\bruminansia kecil\b"]),
+    ("Sumatera Barat", [r"\bsumatera barat\b", r"\bsumbar\b", r"\bpadang\b", r"\bbukittingg?i\b", r"\bpayakumbuh\b", r"\bsolok\b", r"\bsawahlunto\b", r"\bpariaman\b", r"\bagam\b", r"\blima puluh kota\b", r"\btanah datar\b", r"\bpasaman\b", r"\bpesisir selatan\b", r"\bsijunjung\b", r"\bdharmasraya\b", r"\bmentawai\b", r"\bsiberut\b", r"\bandalas\b"]),
+    ("Sumatera Selatan", [r"\bsumatera selatan\b", r"\bsumsel\b", r"\bpalembang\b", r"\bprabumulih\b", r"\bpagar ?alam\b", r"\blubuk ?linggau\b", r"\bogan\b", r"\bmuara enim\b", r"\blahat\b", r"\bmusi\b", r"\bbanyuasin\b", r"\bempat lawang\b", r"\bpali\b", r"\bsembilang\b", r"\bsriwijaya\b", r"\bpendidikan tinggi wilayah ii\b", r"\bpengendalian kebakaran hutan wilayah sumatera\b", r"\bpemantapan kawasan hutan wilayah ii\b"]),
+    ("Aceh", [r"\baceh\b", r"\bbanda aceh\b", r"\blhokseumawe\b", r"\bsabang\b", r"\blangsa\b", r"\bsubulussalam\b", r"\bpidie\b", r"\bbireuen\b", r"\bmeulaboh\b", r"\bsimeulue\b", r"\bgayo\b", r"\bbener meriah\b", r"\bnagan raya\b", r"\bsyiah kuala\b", r"\bpengelolaan hutan lestari wilayah xviii\b", r"\bpemantapan kawasan hutan wilayah xviii\b"]),
+    ("Riau", [r"\briau\b", r"\bpekanbaru\b", r"\bdumai\b", r"\bkampar\b", r"\bindragiri\b", r"\bbengkalis\b", r"\bpelalawan\b", r"\brokan\b", r"\bsiak\b", r"\bkuantan\b", r"\bmeranti\b", r"\btesso nilo\b", r"\bbukit tiga ?puluh\b", r"\bzamrud\b", r"\bpendidikan tinggi wilayah xvii\b", r"\bpengelolaan hutan lestari wilayah iii\b", r"\bpemantapan kawasan hutan wilayah xix\b"]),
+    ("Jambi", [r"\bjambi\b", r"\bsungai penuh\b", r"\bkerinci\b", r"\bmerangin\b", r"\bsarolangun\b", r"\bbatang ?hari\b", r"\bmuaro jambi\b", r"\btanjung jabung\b", r"\bbungo\b", r"\btebo\b", r"\bberbak\b", r"\bbukit dua ?belas\b"]),
+    ("Bengkulu", [r"\bbengkulu\b", r"\brejang lebong\b", r"\bmuko ?muko\b", r"\bseluma\b", r"\bkaur\b", r"\bkepahiang\b", r"\blebong\b", r"\bketahun\b"]),
+    ("Lampung", [r"\blampung\b", r"\bbandar lampung\b", r"\bmetro\b", r"\bway kambas\b", r"\bbukit barisan selatan\b", r"\bpesawaran\b", r"\bpringsewu\b", r"\btanggamus\b", r"\btulang bawang\b", r"\bmesuji\b", r"\bpesisir barat\b", r"\bway seputih way sekampung\b"]),
+    ("DI Yogyakarta", [r"\byogyakarta\b", r"\bdiy\b", r"\bsleman\b", r"\bbantul\b", r"\bkulon ?progo\b", r"\bgunung ?kidul\b", r"\bgadjah mada\b", r"\bugm\b", r"\buny\b", r"\bserayu opak progo\b"]),
+    ("DKI Jakarta", [r"\bdki jakarta\b", r"\bjakarta\b", r"\bpolda metro jaya\b", r"\bkepulauan seribu\b", r"\bunj\b", r"\bbalai pengelolaan pengujian pendidikan\b", r"\bpengujian penerapan produk kelautan dan perikanan\b"]),
+    ("Banten", [r"\bbanten\b", r"\bserang\b", r"\bcilegon\b", r"\btangerang\b", r"\bpandeglang\b", r"\blebak\b", r"\bujung kulon\b", r"\buntirta\b", r"\bsultan ageng tirtayasa\b"]),
+    ("Jawa Barat", [r"\bjawa barat\b", r"\bjabar\b", r"\bbandung\b", r"\bbogor\b", r"\bdepok\b", r"\bbekasi\b", r"\bcimahi\b", r"\bcirebon\b", r"\bsukabumi\b", r"\btasikmalaya\b", r"\bbanjar\b", r"\bkarawang\b", r"\bpurwakarta\b", r"\bsubang\b", r"\bindramayu\b", r"\bmajalengka\b", r"\bkuningan\b", r"\bsumedang\b", r"\bgarut\b", r"\bciamis\b", r"\bpangandaran\b", r"\bcianjur\b", r"\bkadipaten\b", r"\bgunung gede\b", r"\bgunung halimun\b", r"\bgunung ciremai\b", r"\buniversitas indonesia\b", r"\bsiliwangi\b", r"\bipb\b", r"\bitb\b", r"\bunpad\b", r"\bupi\b", r"\bcimanuk citanduy\b", r"\bcitarum ciliwung\b", r"\bbidang mesin dan teknik industri\b", r"\bbidang pertanian\b", r"\bbisnis dan pariwisata\b", r"\bmuseum tanah dan pertanian\b", r"\bpascapanen pertanian\b", r"\btanaman padi\b", r"\bsumber daya lahan pertanian\b", r"\bpengelola hasil perakitan\b", r"\bagroklimat dan hidrologi\b", r"\bpengujian mutu benih tanaman pangan\b"]),
+    ("Jawa Tengah", [r"\bjawa tengah\b", r"\bjateng\b", r"\bsemarang\b", r"\bsurakarta\b", r"\bsolo\b", r"\bmagelang\b", r"\bsalatiga\b", r"\bpekalongan\b", r"\btegal\b", r"\bcilacap\b", r"\bbanyumas\b", r"\bpurwokerto\b", r"\bpurbalingga\b", r"\bbanjarnegara\b", r"\bkebumen\b", r"\bpurworejo\b", r"\bwonosobo\b", r"\bboyolali\b", r"\bklaten\b", r"\bsukoharjo\b", r"\bwonogiri\b", r"\bkaranganyar\b", r"\bsragen\b", r"\bgrobogan\b", r"\bblora\b", r"\brembang\b", r"\bpati\b", r"\bkudus\b", r"\bjepara\b", r"\bdemak\b", r"\btemanggung\b", r"\bkendal\b", r"\bbatang\b", r"\bpemalang\b", r"\bbrebes\b", r"\bkarimunjawa\b", r"\bgunung merapi\b", r"\bgunung merbabu\b", r"\bundip\b", r"\bunnes\b", r"\buns\b", r"\bunsoed\b", r"\buniversitas tidar\b", r"\bpemali jratun\b", r"\bpengelolaan hutan lestari wilayah vii\b", r"\blingkungan pertanian\b", r"\bbaturraden\b"]),
+    ("Jawa Timur", [r"\bjawa timur\b", r"\bjatim\b", r"\bsurabaya\b", r"\bmalang\b", r"\bkediri\b", r"\bblitar\b", r"\bmojokerto\b", r"\bmadiun\b", r"\bpasuruan\b", r"\bprobolinggo\b", r"\bbatu\b", r"\bsidoarjo\b", r"\bgresik\b", r"\blamongan\b", r"\btuban\b", r"\bbojonegoro\b", r"\bjombang\b", r"\bnganjuk\b", r"\bmagetan\b", r"\bngawi\b", r"\bponorogo\b", r"\bpacitan\b", r"\btrenggalek\b", r"\btulungagung\b", r"\blumajang\b", r"\bjember\b", r"\bbondowoso\b", r"\bsitubondo\b", r"\bbanyuwangi\b", r"\bbangkalan\b", r"\bsampang\b", r"\bpamekasan\b", r"\bsumenep\b", r"\bbromo\b", r"\bbaluran\b", r"\bmeru betiri\b", r"\balas purwo\b", r"\bairlangga\b", r"\bbrawijaya\b", r"\bits\b", r"\bunesa\b", r"\bunej\b", r"\btanaman aneka umbi\b"]),
+    ("Bali", [r"\bbali\b", r"\bdenpasar\b", r"\bbadung\b", r"\bgianyar\b", r"\btabanan\b", r"\bklungkung\b", r"\bbangli\b", r"\bkarangasem\b", r"\bbuleleng\b", r"\bjembrana\b", r"\bsingaraja\b", r"\budayana\b", r"\bundiksha\b", r"\bunda anyar\b", r"\bpengelolaan hutan lestari wilayah viii\b", r"\bpemantapan kawasan hutan wilayah viii\b", r"\bpengelolaan informasi sumber daya kelautan\b"]),
+    ("Kalimantan Barat", [r"\bkalimantan barat\b", r"\bkalbar\b", r"\bpontianak\b", r"\bsingkawang\b", r"\bsambas\b", r"\bmempawah\b", r"\bsanggau\b", r"\bketapang\b", r"\bsintang\b", r"\bkapuas hulu\b", r"\bbengkayang\b", r"\blandak\b", r"\bsekadau\b", r"\bmelawi\b", r"\bkayong\b", r"\bkubu raya\b", r"\bbetung kerihun\b", r"\bdanau sentarum\b", r"\bgunung palung\b", r"\bbukit baka\b", r"\btanjungpura\b"]),
+    ("Kalimantan Tengah", [r"\bkalimantan tengah\b", r"\bkalteng\b", r"\bpalangka ?raya\b", r"\bkotawaringin\b", r"\bkapuas\b", r"\bbarito\b", r"\bkatingan\b", r"\bseruyan\b", r"\bsukamara\b", r"\blamandau\b", r"\bgunung mas\b", r"\bpulang pisau\b", r"\bmurung raya\b", r"\btanjung puting\b", r"\bsebangau\b", r"\bkahayan\b", r"\bpengendalian kebakaran hutan wilayah kalimantan\b", r"\bpengelolaan hutan lestari wilayah x\b", r"\bpemantapan kawasan hutan wilayah xxi\b"]),
+    ("Kalimantan Selatan", [r"\bkalimantan selatan\b", r"\bkalsel\b", r"\bbanjarmasin\b", r"\bbanjarbaru\b", r"\btanah laut\b", r"\bkotabaru\b", r"\bbarito kuala\b", r"\btapin\b", r"\bhulu sungai\b", r"\btabalong\b", r"\btanah bumbu\b", r"\bbalangan\b", r"\blambung mangkurat\b", r"\bperbenihan tanaman hutan wilayah iii\b", r"\bpengelolaan hutan lestari wilayah ix\b", r"\bpemantapan kawasan hutan wilayah v\b"]),
+    ("Kalimantan Timur", [r"\bkalimantan timur\b", r"\bkaltim\b", r"\bsamarinda\b", r"\bbalikpapan\b", r"\bbontang\b", r"\bkutai\b", r"\bberau\b", r"\bpaser\b", r"\bpenajam\b", r"\bmahakam\b", r"\bmulawarman\b", r"\bpenyuluhan dan pengembangan sumber daya manusia wilayah v\b", r"\bpenegakan hukum kehutanan wilayah kalimantan\b"]),
+    ("Kalimantan Utara", [r"\bkalimantan utara\b", r"\bkaltara\b", r"\btarakan\b", r"\bbulungan\b", r"\bmalinau\b", r"\bnunukan\b", r"\btana tidung\b", r"\bkayan mentarang\b"]),
+    ("Sulawesi Utara", [r"\bsulawesi utara\b", r"\bsulut\b", r"\bmanado\b", r"\bbitung\b", r"\btomohon\b", r"\bkotamobagu\b", r"\bminahasa\b", r"\bbolaang mongondow\b", r"\bsangihe\b", r"\btalaud\b", r"\bsitaro\b", r"\bsiau tagulandang biaro\b", r"\bbunaken\b", r"\bbogani nani\b", r"\bsam ratulangi\b", r"\btondano\b", r"\bpemantapan kawasan hutan wilayah vi\b", r"\btanaman palma\b"]),
+    ("Gorontalo", [r"\bgorontalo\b", r"\bboalemo\b", r"\bbone bolango\b", r"\bpohuwato\b"]),
+    ("Sulawesi Tengah", [r"\bsulawesi tengah\b", r"\bsulteng\b", r"\bpalu\b", r"\bbanggai\b", r"\bposo\b", r"\bdonggala\b", r"\btolitoli\b", r"\bbuol\b", r"\bmorowali\b", r"\bparigi moutong\b", r"\btojo una\b", r"\bsigi\b", r"\blore lindu\b", r"\bkepulauan togean\b", r"\btadulako\b"]),
+    ("Sulawesi Barat", [r"\bsulawesi barat\b", r"\bsulbar\b", r"\bmamuju\b", r"\bmajene\b", r"\bpolewali\b", r"\bmamasa\b", r"\bpasangkayu\b", r"\bgandang dewata\b", r"\bkarama\b"]),
+    ("Sulawesi Selatan", [r"\bsulawesi selatan\b", r"\bsulsel\b", r"\bmakassar\b", r"\bparepare\b", r"\bpalopo\b", r"\bgowa\b", r"\bmaros\b", r"\bpangkep\b", r"\bpangkajene\b", r"\bbarru\b", r"\bbone\b", r"\bsoppeng\b", r"\bwajo\b", r"\bsidrap\b", r"\bsidenreng rappang\b", r"\bpinrang\b", r"\benrekang\b", r"\bluwu\b", r"\btana toraja\b", r"\btoraja utara\b", r"\bsinjai\b", r"\bbulukumba\b", r"\bbantaeng\b", r"\bjeneponto\b", r"\btakalar\b", r"\bselayar\b", r"\bbantimurung\b", r"\btaka bonerate\b", r"\bhasanuddin\b", r"\bbacharuddin jusuf habibie\b", r"\bjeneberang saddang\b", r"\bpenyuluhan dan pengembangan sumber daya manusia wilayah vi\b", r"\bpenegakan hukum kehutanan wilayah sulawesi\b", r"\bperbenihan tanaman hutan wilayah ii\b", r"\bpengelolaan hutan lestari wilayah xii\b", r"\bpemantapan kawasan hutan wilayah vii\b"]),
+    ("Sulawesi Tenggara", [r"\bsulawesi tenggara\b", r"\bsultra\b", r"\bkendari\b", r"\bbaubau\b", r"\bkonawe\b", r"\bkonaweha\b", r"\bkolaka\b", r"\bmuna\b", r"\bbuton\b", r"\bbombana\b", r"\bwakatobi\b", r"\brawa aopa\b", r"\bhalu oleo\b"]),
+    ("Maluku Utara", [r"\bmaluku utara\b", r"\bmalut\b", r"\bternate\b", r"\btidore\b", r"\bhalmahera\b", r"\bsula\b", r"\bmorotai\b", r"\btaliabu\b", r"\baketajawe\b", r"\bkhairun\b"]),
+    ("Maluku", [r"\bmaluku\b", r"\bambon\b", r"\btual\b", r"\bseram\b", r"\bburu\b", r"\baru\b", r"\btanimbar\b", r"\bmanusela\b", r"\bpattimura\b", r"\bpendidikan tinggi wilayah xii\b", r"\bpengelolaan hutan lestari wilayah xiii\b"]),
+]
+
+
+def detect_provinsi(loc: str) -> str:
+    low = (loc or "").lower()
+    # Multi-province / National placements first (e.g., BPK Regional Jawa, Kanwil Kemenkum)
+    if any(
+        k in low
+        for k in [
+            "kantor wilayah",
+            "upt imigrasi",
+            "regional ",
+            "psti - mahkamah agung",
+            "direktorat jenderal pajak",
+            "direktorat jenderal bea dan cukai",
+            "direktorat jenderal perbendaharaan",
+            "direktorat jenderal kekayaan negara",
+        ]
+    ) or (loc or "").strip() in {
+        "Badan Pengawasan Keuangan dan Pembangunan",
+        "Kementerian Hak Asasi Manusia",
+    }:
+        return "Nasional / Multi-Provinsi"
+
+    for prov, pats in PROV_RULES:
+        for pat in pats:
+            if re.search(pat, low):
+                return prov
+
+    return "Pusat (DKI Jakarta)"
+
 
 def split_pend(s):
     if not s:
@@ -263,6 +334,7 @@ for r in data:
             "instansi": inst,
             "jabatan": r.get("nama_jabatan") or "",
             "lokasi": r.get("lokasi_formasi") or "",
+            "provinsi": detect_provinsi(r.get("lokasi_formasi") or ""),
             "jumlah": int(r.get("jumlah") or 0),
             "gajiMin": int(r.get("penghasilan_min") or 0),
             "gajiMax": int(r.get("penghasilan_max") or 0),
@@ -827,6 +899,16 @@ html = f"""<!DOCTYPE html>
       font-size: 0.8rem;
       color: var(--muted);
     }}
+    .prov-tag {{
+      display: inline-block;
+      margin-top: 4px;
+      padding: 1px 7px;
+      border-radius: 5px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      background: #eef2ff;
+      color: #4338ca;
+    }}
     .instansi-name {{
       font-weight: 600;
       color: var(--text);
@@ -1097,16 +1179,24 @@ html = f"""<!DOCTYPE html>
           </select>
         </div>
         <div class="field">
-          <label for="fMinJumlah">Min. Kebutuhan</label>
-          <select id="fMinJumlah">
-            <option value="0">Semua</option>
-            <option value="2">≥ 2</option>
-            <option value="5">≥ 5</option>
-            <option value="10">≥ 10</option>
-            <option value="20">≥ 20</option>
-            <option value="50">≥ 50</option>
-            <option value="100">≥ 100</option>
-          </select>
+          <label>Provinsi</label>
+          <div class="ms-wrap" id="msProv">
+            <button type="button" class="ms-trigger" aria-haspopup="listbox" aria-expanded="false">
+              <span class="ms-trigger-text" id="msProvText">Semua Provinsi</span>
+              <span class="ms-count hidden" id="msProvCount"></span>
+              <span class="ms-caret">▼</span>
+            </button>
+            <div class="ms-panel">
+              <div class="ms-head">
+                <input type="text" class="ms-search" id="msProvSearch" placeholder="Cari provinsi..." />
+                <div class="ms-actions">
+                  <button type="button" class="ms-link" id="msProvAll">Pilih Semua</button>
+                  <button type="button" class="ms-link" id="msProvClear">Reset</button>
+                </div>
+              </div>
+              <div class="ms-list" id="msProvList"></div>
+            </div>
+          </div>
         </div>
         <div class="field">
           <label for="fMaxPend">Spesifikasi Jurusan</label>
@@ -1234,14 +1324,15 @@ html = f"""<!DOCTYPE html>
       q: '',
       instansi: new Set(),
       skb: new Set(),
+      prov: new Set(),
       sort: 'jumlah_desc',
-      minJumlah: 0,
       maxPend: 999,
       page: 1,
       pageSize: 50
     }};
     let ACTIVE_MAJOR_RECORDS = [];
     let ACTIVE_INST_LIST = [];
+    let ACTIVE_PROV_LIST = [];
     let totalAllKebutuhan = 0;
     let currentFiltered = [];
 
@@ -1259,7 +1350,7 @@ html = f"""<!DOCTYPE html>
       }});
     }}
 
-    ['msInstansi', 'msSkb'].forEach(id => {{
+    ['msInstansi', 'msSkb', 'msProv'].forEach(id => {{
       const wrap = document.getElementById(id);
       const trigger = wrap.querySelector('.ms-trigger');
       trigger.addEventListener('click', e => {{
@@ -1270,6 +1361,9 @@ html = f"""<!DOCTYPE html>
         trigger.setAttribute('aria-expanded', String(!isOpen));
         if (!isOpen && id === 'msInstansi') {{
           document.getElementById('msInstansiSearch')?.focus();
+        }}
+        if (!isOpen && id === 'msProv') {{
+          document.getElementById('msProvSearch')?.focus();
         }}
       }});
       wrap.querySelector('.ms-panel').addEventListener('click', e => e.stopPropagation());
@@ -1401,6 +1495,75 @@ html = f"""<!DOCTYPE html>
       applyFilters();
     }});
 
+    function renderProvMultiSelect() {{
+      const searchQ = (document.getElementById('msProvSearch').value || '').trim().toLowerCase();
+      const listEl = document.getElementById('msProvList');
+      const visible = ACTIVE_PROV_LIST.filter(p => !searchQ || p.name.toLowerCase().includes(searchQ));
+      if (!visible.length) {{
+        listEl.innerHTML = '<div style="padding:12px;text-align:center;font-size:0.8rem;color:var(--muted);">Tidak ada provinsi cocok.</div>';
+      }} else {{
+        listEl.innerHTML = visible.map(p => {{
+          const checked = state.prov.has(p.name) ? 'checked' : '';
+          return `
+            <label class="ms-item">
+              <input type="checkbox" value="${{esc(p.name)}}" ${{checked}} />
+              <div class="ms-item-body">
+                <div class="ms-item-title">${{esc(p.name)}}</div>
+                <div class="ms-item-sub">
+                  <span>${{fmtNum(p.total)}} kebutuhan • ${{p.count}} formasi</span>
+                </div>
+              </div>
+            </label>
+          `;
+        }}).join('');
+        listEl.querySelectorAll('input[type="checkbox"]').forEach(cb => {{
+          cb.addEventListener('change', () => {{
+            if (cb.checked) state.prov.add(cb.value);
+            else state.prov.delete(cb.value);
+            state.page = 1;
+            updateProvTrigger();
+            applyFilters();
+          }});
+        }});
+      }}
+      updateProvTrigger();
+    }}
+
+    function updateProvTrigger() {{
+      const txt = document.getElementById('msProvText');
+      const cnt = document.getElementById('msProvCount');
+      const n = state.prov.size;
+      if (n === 0) {{
+        txt.textContent = `Semua Provinsi (${{ACTIVE_PROV_LIST.length}})`;
+        cnt.classList.add('hidden');
+      }} else if (n === 1) {{
+        txt.textContent = Array.from(state.prov)[0];
+        cnt.textContent = '1';
+        cnt.classList.remove('hidden');
+      }} else {{
+        txt.textContent = `${{n}} Provinsi dipilih`;
+        cnt.textContent = String(n);
+        cnt.classList.remove('hidden');
+      }}
+    }}
+
+    document.getElementById('msProvSearch').addEventListener('input', () => renderProvMultiSelect());
+    document.getElementById('msProvAll').addEventListener('click', () => {{
+      const searchQ = (document.getElementById('msProvSearch').value || '').trim().toLowerCase();
+      ACTIVE_PROV_LIST.forEach(p => {{
+        if (!searchQ || p.name.toLowerCase().includes(searchQ)) state.prov.add(p.name);
+      }});
+      state.page = 1;
+      renderProvMultiSelect();
+      applyFilters();
+    }});
+    document.getElementById('msProvClear').addEventListener('click', () => {{
+      state.prov.clear();
+      state.page = 1;
+      renderProvMultiSelect();
+      applyFilters();
+    }});
+
     // Render major switcher buttons
     function renderMajorSwitcher() {{
       majorSwitcher.innerHTML = MAJORS.map(m => {{
@@ -1455,13 +1618,39 @@ html = f"""<!DOCTYPE html>
       const instList = Array.from(instMap.values()).sort((a, b) => b.total - a.total);
       ACTIVE_INST_LIST = instList;
 
-      // Drop selected instansi that do not exist in this major
+      // Build provinsi list for active major
+      const provMap = new Map();
+      for (const r of ACTIVE_MAJOR_RECORDS) {{
+        if (!provMap.has(r.provinsi)) {{
+          provMap.set(r.provinsi, {{ name: r.provinsi, total: 0, count: 0 }});
+        }}
+        const pv = provMap.get(r.provinsi);
+        pv.total += r.jumlah;
+        pv.count += 1;
+      }}
+      const pinned = ['Pusat (DKI Jakarta)', 'Nasional / Multi-Provinsi'];
+      ACTIVE_PROV_LIST = Array.from(provMap.values()).sort((a, b) => {{
+        const pa = pinned.indexOf(a.name);
+        const pb = pinned.indexOf(b.name);
+        if (pa !== -1 || pb !== -1) {{
+          if (pa === -1) return 1;
+          if (pb === -1) return -1;
+          return pa - pb;
+        }}
+        return a.name.localeCompare(b.name, 'id');
+      }});
+
+      // Drop selected instansi/prov that do not exist in this major
       for (const name of Array.from(state.instansi)) {{
         if (!instMap.has(name)) state.instansi.delete(name);
+      }}
+      for (const name of Array.from(state.prov)) {{
+        if (!provMap.has(name)) state.prov.delete(name);
       }}
 
       renderInstansiMultiSelect();
       renderSkbMultiSelect();
+      renderProvMultiSelect();
 
       instBody.innerHTML = instList.map((it, idx) => {{
         const pct = totalAllKebutuhan ? (it.total / totalAllKebutuhan * 100) : 0;
@@ -1491,10 +1680,10 @@ html = f"""<!DOCTYPE html>
       let list = ACTIVE_MAJOR_RECORDS.filter(r => {{
         if (state.instansi.size > 0 && !state.instansi.has(r.instansi)) return false;
         if (state.skb.size > 0 && !state.skb.has(r.skbType)) return false;
-        if (r.jumlah < state.minJumlah) return false;
+        if (state.prov.size > 0 && !state.prov.has(r.provinsi)) return false;
         if (r.pendCount > state.maxPend) return false;
         if (q) {{
-          const hay = (r.instansi + ' ' + r.jabatan + ' ' + r.lokasi + ' ' + r.jobdesc + ' ' + r.skbLabel + ' ' + r.skbDetail).toLowerCase();
+          const hay = (r.instansi + ' ' + r.jabatan + ' ' + r.lokasi + ' ' + r.provinsi + ' ' + r.jobdesc + ' ' + r.skbLabel + ' ' + r.skbDetail).toLowerCase();
           if (!hay.includes(q)) return false;
         }}
         return true;
@@ -1562,6 +1751,7 @@ html = f"""<!DOCTYPE html>
               <td>
                 <div class="jabatan-title">${{esc(r.jabatan)}}</div>
                 <div class="lokasi-text">${{esc(r.lokasi)}}</div>
+                <span class="prov-tag">📍 ${{esc(r.provinsi)}}</span>
               </td>
               <td class="num salary">${{fmtRpShort(r.gajiMin)}} – ${{fmtRpShort(r.gajiMax)}}</td>
               <td class="num"><span class="pend-badge ${{pendCls}}" title="Jumlah kualifikasi pendidikan yang diterima pada formasi ini">${{r.pendCount}} jurusan</span></td>
@@ -1594,6 +1784,7 @@ html = f"""<!DOCTYPE html>
         <div class="detail-box"><div class="lbl">Kebutuhan</div><div class="val">${{fmtNum(r.jumlah)}} orang</div></div>
         <div class="detail-box"><div class="lbl">Penghasilan</div><div class="val">${{fmtRp(r.gajiMin)}} – ${{fmtRp(r.gajiMax)}}</div></div>
         <div class="detail-box"><div class="lbl">Rentang Usia</div><div class="val">${{r.usiaMin ?? '-'}} – ${{r.usiaMax ?? '-'}} tahun</div></div>
+        <div class="detail-box"><div class="lbl">Provinsi</div><div class="val">${{esc(r.provinsi)}}</div></div>
         <div class="detail-box"><div class="lbl">Jurusan Diterima</div><div class="val">${{r.pendCount}} jurusan</div></div>
       `;
       document.getElementById('mSkbBox').innerHTML = `
@@ -1639,21 +1830,21 @@ html = f"""<!DOCTYPE html>
 
     document.getElementById('q').addEventListener('input', e => {{ state.q = e.target.value; state.page = 1; applyFilters(); }});
     document.getElementById('fSort').addEventListener('change', e => {{ state.sort = e.target.value; state.page = 1; applyFilters(); }});
-    document.getElementById('fMinJumlah').addEventListener('change', e => {{ state.minJumlah = Number(e.target.value); state.page = 1; applyFilters(); }});
     document.getElementById('fMaxPend').addEventListener('change', e => {{ state.maxPend = Number(e.target.value); state.page = 1; applyFilters(); }});
     document.getElementById('pageSize').addEventListener('change', e => {{ state.pageSize = Number(e.target.value); state.page = 1; applyFilters(); }});
     document.getElementById('btnPrev').addEventListener('click', () => {{ if (state.page > 1) {{ state.page--; renderTable(currentFiltered); window.scrollTo({{top: 0, behavior: 'smooth'}}); }} }});
     document.getElementById('btnNext').addEventListener('click', () => {{ state.page++; renderTable(currentFiltered); window.scrollTo({{top: 0, behavior: 'smooth'}}); }});
 
     document.getElementById('btnReset').addEventListener('click', () => {{
-      state = {{ ...state, q: '', instansi: new Set(), skb: new Set(), sort: 'jumlah_desc', minJumlah: 0, maxPend: 999, page: 1 }};
+      state = {{ ...state, q: '', instansi: new Set(), skb: new Set(), prov: new Set(), sort: 'jumlah_desc', maxPend: 999, page: 1 }};
       document.getElementById('q').value = '';
       document.getElementById('msInstansiSearch').value = '';
+      document.getElementById('msProvSearch').value = '';
       document.getElementById('fSort').value = 'jumlah_desc';
-      document.getElementById('fMinJumlah').value = '0';
       document.getElementById('fMaxPend').value = '999';
       renderInstansiMultiSelect();
       renderSkbMultiSelect();
+      renderProvMultiSelect();
       applyFilters();
     }});
 
@@ -1672,12 +1863,12 @@ html = f"""<!DOCTYPE html>
     }});
 
     document.getElementById('btnCsv').addEventListener('click', () => {{
-      const cols = ['Rank', 'Kebutuhan', 'Instansi', 'Jenis SKB', 'Keterangan SKB', 'Nama Jabatan', 'Lokasi Formasi', 'Penghasilan Min', 'Penghasilan Max', 'Usia Min', 'Usia Max', 'Jumlah Jurusan', 'Pendidikan'];
+      const cols = ['Rank', 'Kebutuhan', 'Instansi', 'Jenis SKB', 'Keterangan SKB', 'Nama Jabatan', 'Provinsi', 'Lokasi Formasi', 'Penghasilan Min', 'Penghasilan Max', 'Usia Min', 'Usia Max', 'Jumlah Jurusan', 'Pendidikan'];
       const csvEsc = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
       const rows = [cols.map(csvEsc).join(',')];
       currentFiltered.forEach((r, idx) => {{
         rows.push([
-          idx + 1, r.jumlah, r.instansi, r.skbLabel, r.skbDetail, r.jabatan, r.lokasi,
+          idx + 1, r.jumlah, r.instansi, r.skbLabel, r.skbDetail, r.jabatan, r.provinsi, r.lokasi,
           r.gajiMin, r.gajiMax, r.usiaMin ?? '', r.usiaMax ?? '',
           r.pendCount, r.pend.join(' | ')
         ].map(csvEsc).join(','));
