@@ -1,10 +1,12 @@
 """
-SSCASN CPNS 2026 Formasi Scraper & Static HTML Generator.
+SSCASN CPNS 2026 Formasi Scraper & Static Site Generator.
 
-Fetches public formasi data from api-rekrutmen.bkn.go.id, filters for
-Seleksi CASN Nasional 2026 (UMUM) matching S-1 Teknik Informatika and
-S-1 Sistem Informasi, enriches each instansi with SKB (Full CAT vs Non-CAT)
-metadata, and generates a standalone index.html viewer.
+Fetches public formasi data from api-rekrutmen.bkn.go.id for
+Seleksi CASN Nasional 2026 (all UMUM formasi across all majors & instansi),
+enriches each record with Provinsi and SKB (Full CAT vs Non-CAT) metadata,
+and writes:
+  - data.js    (compact interned dataset, ~1.2 MB gzipped on GitHub Pages)
+  - index.html (standalone interactive viewer, works on GitHub Pages & file://)
 
 Usage:
     python sscasn_scraper.py
@@ -25,10 +27,7 @@ SPF_URL = f"{API_BASE}/portal/api/spf"
 TARGET_EVENT_NAME = "Seleksi CASN Nasional 2026"
 DEFAULT_EVENT_ID = "01a1f6d0-b9de-7098-8ffc-ea929f5ad285"
 TARGET_JENIS = "UMUM"
-MAJORS = [
-    ("TI", "S-1 TEKNIK INFORMATIKA"),
-    ("SI", "S-1 SISTEM INFORMASI"),
-]
+DEFAULT_MAJOR = "S-1 TEKNIK INFORMATIKA"
 
 
 def fetch_json(url: str, timeout: int = 120):
@@ -46,6 +45,7 @@ def resolve_event_id() -> str:
     except Exception as exc:
         print(f"Warning: could not query events endpoint ({exc}); using default event_id.")
     return DEFAULT_EVENT_ID
+
 
 # SKB classification based on CPNS 2026 announcements & public references
 # type: "full_cat" | "mixed" | "non_cat"
@@ -85,6 +85,11 @@ SKB_INFO = {
         "label": "Tergantung Jabatan",
         "detail": "Utamanya CAT BKN; beberapa jabatan fungsional/teknis tertentu dapat menyertakan wawancara atau praktik (cek pengumuman resmi Kementan).",
     },
+    "Kementerian Kesehatan": {
+        "type": "mixed",
+        "label": "Tergantung Jabatan",
+        "detail": "Sebagian formasi nakes/teknis CAT BKN; formasi tertentu (mis. Tenaga Medis) menggunakan CAT BKN (65%) + Portofolio (25%) + Wawancara (10%).",
+    },
     "Kementerian Pendidikan Dasar dan Menengah": {
         "type": "mixed",
         "label": "Tergantung Jabatan",
@@ -98,7 +103,7 @@ SKB_INFO = {
     "Mahkamah Agung RI": {
         "type": "non_cat",
         "label": "CAT + Non-CAT",
-        "detail": "Untuk fungsional/pelaksana: SKB CAT BKN (50%) + Tes Potensi Akademik MA (40%) + Wawancara (10%).",
+        "detail": "Untuk fungsional/pelaksana: SKB CAT BKN (50%) + Tes Potensi Akademik MA (40%) + Wawancara (10%). Calon Hakim & Pengamanan Persidangan memiliki komposisi tambahan khusus.",
     },
     "Kementerian Imigrasi dan Pemasyarakatan": {
         "type": "non_cat",
@@ -115,10 +120,20 @@ SKB_INFO = {
         "label": "CAT + Non-CAT",
         "detail": "SKB CAT BKN + SKB Tambahan (Tes Psikologi Lanjutan, Tes Psikiatri, & Wawancara Pengguna).",
     },
+    "Badan Siber dan Sandi Negara": {
+        "type": "non_cat",
+        "label": "CAT + Non-CAT",
+        "detail": "SKB CAT BKN + SKB Tambahan (asesmen kompetensi teknis, wawancara, psikologi, & penelitian personil).",
+    },
     "Kejaksaan Republik Indonesia": {
         "type": "non_cat",
         "label": "CAT + Non-CAT",
         "detail": "SKB CAT BKN (50%) + Praktik Kerja (40%) + Wawancara (10%), disertai tes kesehatan/jiwa & psikotes.",
+    },
+    "Kementerian Agama": {
+        "type": "non_cat",
+        "label": "CAT + Non-CAT",
+        "detail": "SKB CAT BKN + SKB Tambahan (praktik & wawancara moderasi beragama).",
     },
     "Kementerian Keuangan": {
         "type": "non_cat",
@@ -194,10 +209,11 @@ PROV_RULES = [
     ("Maluku", [r"\bmaluku\b", r"\bambon\b", r"\btual\b", r"\bseram\b", r"\bburu\b", r"\baru\b", r"\btanimbar\b", r"\bmanusela\b", r"\bpattimura\b", r"\bpendidikan tinggi wilayah xii\b", r"\bpengelolaan hutan lestari wilayah xiii\b"]),
 ]
 
+COMPILED_PROV_RULES = [(prov, [re.compile(p) for p in pats]) for prov, pats in PROV_RULES]
+
 
 def detect_provinsi(loc: str) -> str:
     low = (loc or "").lower()
-    # Multi-province / National placements first (e.g., BPK Regional Jawa, Kanwil Kemenkum)
     if any(
         k in low
         for k in [
@@ -216,15 +232,15 @@ def detect_provinsi(loc: str) -> str:
     }:
         return "Nasional / Multi-Provinsi"
 
-    for prov, pats in PROV_RULES:
+    for prov, pats in COMPILED_PROV_RULES:
         for pat in pats:
-            if re.search(pat, low):
+            if pat.search(low):
                 return prov
 
     return "Pusat (DKI Jakarta)"
 
 
-def split_pend(s):
+def split_pend(s: str):
     if not s:
         return []
     t, n, r = [], 0, ""
@@ -242,145 +258,152 @@ def split_pend(s):
     return [x.strip() for x in t if x.strip()]
 
 
-def norm(s):
+def norm_pend(s: str) -> str:
     return re.sub(r"\s+", " ", s.strip().upper())
 
 
-def parse_pend(s):
-    v = norm(s)
-    idx = v.find(" ")
-    if idx == -1:
-        return (v, "")
-    return (v[:idx], v[idx + 1 :].strip())
+def main():
+    parser = argparse.ArgumentParser(description="Scrape SSCASN CPNS 2026 UMUM formasi and build data.js + index.html")
+    parser.add_argument("--cache", type=Path, help="Optional path to a local casn_2026_spf.json file to skip downloading")
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=Path(__file__).resolve().parent,
+        help="Directory to write index.html and data.js (default: script directory)",
+    )
+    args = parser.parse_args()
+    out_dir = args.output_dir
+    out_dir.mkdir(parents=True, exist_ok=True)
 
+    if args.cache:
+        print(f"Loading cached JSON from {args.cache} ...")
+        with open(args.cache, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+        target_event = DEFAULT_EVENT_ID
+    else:
+        target_event = resolve_event_id()
+        url = f"{SPF_URL}/{target_event}"
+        print(f"Fetching live formasi from {url} (~70 MB, please wait) ...")
+        raw = fetch_json(url, timeout=180)
 
-def match_one(a, b):
-    na, nb = norm(a), norm(b)
-    if na == nb:
-        return True
-    ja, ma = parse_pend(na)
-    jb, mb = parse_pend(nb)
-    return ja == jb and (ma == "SEMUA JURUSAN" or mb == "SEMUA JURUSAN")
+    data = raw.get("data", [])
 
+    # Interning pools for compact data.js
+    inst_pool, inst_idx = [], {}
+    jab_pool, jab_idx = [], {}
+    prov_pool, prov_idx = [], {}
+    pend_pool, pend_idx = [], {}
+    jd_pool, jd_idx = [], {}
+    syarat_pool, syarat_idx = [], {}
 
-def match_pend(field, target):
-    if not field:
-        return False
-    parts = split_pend(field)
-    tparts = split_pend(target)
-    return any(any(match_one(p, tp) for p in parts) for tp in tparts)
+    def intern_str(pool, idx_map, val):
+        if val not in idx_map:
+            idx_map[val] = len(pool)
+            pool.append(val)
+        return idx_map[val]
 
+    def intern_inst(name):
+        if name not in inst_idx:
+            skb = SKB_INFO.get(
+                name,
+                {
+                    "type": "mixed",
+                    "label": "Cek Pengumuman",
+                    "detail": "Belum terverifikasi — cek PDF pengumuman resmi instansi.",
+                },
+            )
+            inst_idx[name] = len(inst_pool)
+            inst_pool.append([name, skb["type"], skb["label"], skb["detail"]])
+        return inst_idx[name]
 
-parser = argparse.ArgumentParser(description="Scrape SSCASN CPNS 2026 formasi and build index.html")
-parser.add_argument("--cache", type=Path, help="Optional path to a local casn_2026_spf.json file to skip downloading")
-parser.add_argument(
-    "--output",
-    type=Path,
-    default=Path(__file__).with_name("index.html"),
-    help="Output HTML path (default: index.html next to this script)",
-)
-args = parser.parse_args()
-OUT = str(args.output)
+    def intern_syarat(item):
+        nama = (item.get("nama") or "").strip()
+        mand = 1 if item.get("mandatory") else 0
+        key = (nama, mand)
+        if key not in syarat_idx:
+            syarat_idx[key] = len(syarat_pool)
+            syarat_pool.append([nama, mand])
+        return syarat_idx[key]
 
-if args.cache:
-    print(f"Loading cached JSON from {args.cache} ...")
-    with open(args.cache, "r", encoding="utf-8") as f:
-        raw = json.load(f)
-    TARGET_EVENT = DEFAULT_EVENT_ID
-else:
-    TARGET_EVENT = resolve_event_id()
-    url = f"{SPF_URL}/{TARGET_EVENT}"
-    print(f"Fetching live formasi from {url} (~70 MB, please wait) ...")
-    raw = fetch_json(url, timeout=180)
+    # Filter all UMUM records for the event
+    rows = []
+    for r in data:
+        if r.get("event_id") != target_event or r.get("jenis_formasi") != TARGET_JENIS:
+            continue
+        inst = r.get("instansi") or ""
+        jab = r.get("nama_jabatan") or ""
+        loc = r.get("lokasi_formasi") or ""
+        prov = detect_provinsi(loc)
+        pend_list = [norm_pend(p) for p in split_pend(r.get("nama_pendidikan") or "")]
+        # Deduplicate preserving order
+        seen_p = set()
+        pend_ids = []
+        for p in pend_list:
+            if p and p not in seen_p:
+                seen_p.add(p)
+                pend_ids.append(intern_str(pend_pool, pend_idx, p))
+        syarat_ids = [intern_syarat(s) for s in (r.get("persyaratan") or []) if s.get("nama")]
+        jd = (r.get("jobdesc") or "").strip()
 
-data = raw.get("data", [])
+        rows.append(
+            [
+                r.get("id", ""),                          # 0: id
+                intern_inst(inst),                        # 1: instIdx
+                intern_str(jab_pool, jab_idx, jab),       # 2: jabIdx
+                loc,                                      # 3: lokasi
+                intern_str(prov_pool, prov_idx, prov),    # 4: provIdx
+                int(r.get("jumlah") or 0),                # 5: jumlah
+                int(r.get("penghasilan_min") or 0),       # 6: gajiMin
+                int(r.get("penghasilan_max") or 0),       # 7: gajiMax
+                r.get("usia_min"),                        # 8: usiaMin
+                r.get("usia_max"),                        # 9: usiaMax
+                pend_ids,                                 # 10: pendIdxList
+                intern_str(jd_pool, jd_idx, jd),          # 11: jdIdx
+                syarat_ids,                               # 12: syaratIdxList
+            ]
+        )
 
-syarat_pool = []
-syarat_idx = {}
+    # Sort default by jumlah desc, gajiMax desc
+    rows.sort(key=lambda x: (-x[5], -x[7], inst_pool[x[1]][0], jab_pool[x[2]]))
 
-
-def intern_syarat(item):
-    nama = (item.get("nama") or "").strip()
-    mand = 1 if item.get("mandatory") else 0
-    key = (nama, mand)
-    if key not in syarat_idx:
-        syarat_idx[key] = len(syarat_pool)
-        syarat_pool.append([nama, mand])
-    return syarat_idx[key]
-
-
-records = []
-for r in data:
-    if r.get("event_id") != TARGET_EVENT or r.get("jenis_formasi") != TARGET_JENIS:
-        continue
-    matched_codes = [code for code, label in MAJORS if match_pend(r.get("nama_pendidikan"), label)]
-    if not matched_codes:
-        continue
-    pend_list = split_pend(r.get("nama_pendidikan") or "")
-    syarat_ids = [intern_syarat(s) for s in (r.get("persyaratan") or []) if s.get("nama")]
-    inst = r.get("instansi") or ""
-    skb = SKB_INFO.get(
-        inst,
-        {
-            "type": "mixed",
-            "label": "Cek Pengumuman",
-            "detail": "Belum terverifikasi — cek PDF pengumuman resmi instansi.",
+    payload = {
+        "meta": {
+            "event": TARGET_EVENT_NAME,
+            "jenisFormasi": TARGET_JENIS,
+            "defaultMajor": DEFAULT_MAJOR,
+            "scrapedAt": datetime.now().strftime("%Y-%m-%d %H:%M"),
+            "source": "https://sscasn.bkn.go.id/daftar-formasi/",
         },
-    )
-    records.append(
-        {
-            "id": r.get("id", ""),
-            "m": matched_codes,
-            "instansi": inst,
-            "jabatan": r.get("nama_jabatan") or "",
-            "lokasi": r.get("lokasi_formasi") or "",
-            "provinsi": detect_provinsi(r.get("lokasi_formasi") or ""),
-            "jumlah": int(r.get("jumlah") or 0),
-            "gajiMin": int(r.get("penghasilan_min") or 0),
-            "gajiMax": int(r.get("penghasilan_max") or 0),
-            "usiaMin": r.get("usia_min"),
-            "usiaMax": r.get("usia_max"),
-            "pendCount": len(pend_list),
-            "pend": pend_list,
-            "jobdesc": (r.get("jobdesc") or "").strip(),
-            "syarat": syarat_ids,
-            "skbType": skb["type"],
-            "skbLabel": skb["label"],
-            "skbDetail": skb["detail"],
-        }
+        "inst": inst_pool,
+        "jab": jab_pool,
+        "prov": prov_pool,
+        "pend": pend_pool,
+        "jd": jd_pool,
+        "sy": syarat_pool,
+        "r": rows,
+    }
+
+    data_js_path = out_dir / "data.js"
+    data_js_content = "window.__CPNS_DATA__ = " + json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + ";\n"
+    data_js_path.write_text(data_js_content, encoding="utf-8")
+
+    html_path = out_dir / "index.html"
+    html_path.write_text(HTML_TEMPLATE, encoding="utf-8")
+
+    print(
+        f"Wrote {data_js_path} ({len(data_js_content):,} bytes) and {html_path} ({len(HTML_TEMPLATE):,} bytes) "
+        f"| {len(rows):,} formasi, {len(inst_pool)} instansi, {len(pend_pool):,} jurusan, {len(prov_pool)} provinsi."
     )
 
-records.sort(
-    key=lambda r: (
-        -r["jumlah"],
-        -r["gajiMax"],
-        r["instansi"],
-        r["jabatan"],
-    )
-)
 
-payload = {
-    "meta": {
-        "event": "Seleksi CASN Nasional 2026",
-        "jenisFormasi": TARGET_JENIS,
-        "scrapedAt": datetime.now().strftime("%Y-%m-%d %H:%M"),
-        "source": "https://sscasn.bkn.go.id/daftar-formasi/",
-    },
-    "majors": [{"code": code, "label": label} for code, label in MAJORS],
-    "syaratPool": syarat_pool,
-    "records": records,
-}
-
-json_str = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
-
-html = f"""<!DOCTYPE html>
+HTML_TEMPLATE = """<!DOCTYPE html>
 <html lang="id">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Daftar Formasi CPNS 2026 — UMUM • S-1 Teknik Informatika / Sistem Informasi</title>
+  <title>Daftar Formasi CPNS 2026 (UMUM) — Ranked by Kebutuhan</title>
   <style>
-    :root {{
+    :root {
       --bg: #f8fafc;
       --surface: #ffffff;
       --surface-2: #f1f5f9;
@@ -398,39 +421,39 @@ html = f"""<!DOCTYPE html>
       --danger-soft: #ffe4e6;
       --shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
       --radius: 12px;
-    }}
-    * {{ box-sizing: border-box; }}
-    body {{
+    }
+    * { box-sizing: border-box; }
+    body {
       margin: 0;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
       background: var(--bg);
       color: var(--text);
       line-height: 1.5;
-    }}
-    .container {{
-      max-width: 1420px;
+    }
+    .container {
+      max-width: 1440px;
       margin: 0 auto;
       padding: 24px 20px 48px;
-    }}
-    header {{
+    }
+    header {
       display: flex;
       flex-wrap: wrap;
       justify-content: space-between;
       align-items: flex-start;
       gap: 16px;
       margin-bottom: 18px;
-    }}
-    h1 {{
+    }
+    h1 {
       margin: 0 0 8px;
       font-size: 1.6rem;
       letter-spacing: -0.02em;
-    }}
-    .badges {{
+    }
+    .badges {
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
-    }}
-    .badge {{
+    }
+    .badge {
       display: inline-flex;
       align-items: center;
       gap: 6px;
@@ -440,21 +463,19 @@ html = f"""<!DOCTYPE html>
       font-weight: 600;
       background: var(--primary-soft);
       color: var(--primary-dark);
-    }}
-    .badge.neutral {{
+    }
+    .badge.neutral {
       background: var(--surface-2);
       color: var(--muted);
-    }}
-    .header-actions {{
+    }
+    .header-actions {
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
       align-items: center;
-    }}
-    button, select, input {{
-      font: inherit;
-    }}
-    .btn {{
+    }
+    button, select, input { font: inherit; }
+    .btn {
       display: inline-flex;
       align-items: center;
       gap: 6px;
@@ -467,117 +488,127 @@ html = f"""<!DOCTYPE html>
       font-weight: 600;
       cursor: pointer;
       transition: all 0.15s ease;
-    }}
-    .btn:hover {{
+    }
+    .btn:hover {
       border-color: var(--primary);
       color: var(--primary-dark);
-    }}
-    .btn.primary {{
+    }
+    .btn.primary {
       background: var(--primary);
       border-color: var(--primary);
       color: #fff;
-    }}
-    .btn.primary:hover {{
+    }
+    .btn.primary:hover {
       background: var(--primary-dark);
       color: #fff;
-    }}
+    }
 
-    /* Major switcher */
-    .major-bar {{
+    /* Prominent Jurusan / Pendidikan Filter Bar */
+    .major-bar {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      margin-bottom: 18px;
-    }}
-    .major-switcher {{
-      display: inline-flex;
-      flex-wrap: wrap;
+      margin-bottom: 16px;
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 4px;
-      gap: 4px;
+      border-radius: var(--radius);
+      padding: 12px 14px;
       box-shadow: var(--shadow);
-    }}
-    .major-btn {{
+    }
+    .major-picker {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      flex: 1;
+      min-width: 280px;
+    }
+    .major-picker-label {
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .major-ms {
+      min-width: 300px;
+      flex: 1;
+      max-width: 480px;
+    }
+    .major-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+    .major-chip {
       display: inline-flex;
       align-items: center;
-      gap: 8px;
-      border: none;
-      background: transparent;
-      padding: 9px 16px;
-      border-radius: 9px;
-      font-size: 0.86rem;
-      font-weight: 700;
-      color: var(--muted);
-      cursor: pointer;
-      transition: all 0.15s ease;
-    }}
-    .major-btn:hover {{
-      color: var(--text);
-    }}
-    .major-btn.active {{
-      background: var(--primary);
-      color: #fff;
-      box-shadow: 0 2px 6px rgba(2, 132, 199, 0.3);
-    }}
-    .major-btn .pill {{
-      font-size: 0.74rem;
-      padding: 2px 7px;
+      gap: 6px;
+      padding: 4px 10px;
       border-radius: 999px;
-      background: var(--surface-2);
-      color: var(--muted);
+      background: var(--primary-soft);
+      color: var(--primary-dark);
+      font-size: 0.78rem;
       font-weight: 700;
-    }}
-    .major-btn.active .pill {{
-      background: rgba(255, 255, 255, 0.22);
-      color: #fff;
-    }}
+    }
+    .major-chip button {
+      border: none;
+      background: none;
+      color: var(--primary-dark);
+      cursor: pointer;
+      padding: 0 2px;
+      font-size: 0.85rem;
+      line-height: 1;
+      font-weight: 700;
+    }
+    .major-chip button:hover { color: var(--danger); }
 
-    .stats {{
+    .stats {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
       gap: 12px;
-      margin-bottom: 18px;
-    }}
-    .stat-card {{
+      margin-bottom: 16px;
+    }
+    .stat-card {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius);
       padding: 16px 18px;
       box-shadow: var(--shadow);
-    }}
-    .stat-label {{
+    }
+    .stat-label {
       font-size: 0.78rem;
       font-weight: 600;
       color: var(--muted);
       text-transform: uppercase;
       letter-spacing: 0.04em;
-    }}
-    .stat-value {{
+    }
+    .stat-value {
       font-size: 1.65rem;
       font-weight: 800;
       margin-top: 4px;
       color: var(--text);
-    }}
-    .stat-sub {{
+    }
+    .stat-sub {
       font-size: 0.78rem;
       color: var(--muted);
       margin-top: 2px;
-    }}
+    }
 
-    .tabs {{
+    .tabs {
       display: inline-flex;
       background: var(--surface-2);
       border: 1px solid var(--border);
       border-radius: 10px;
       padding: 4px;
-      margin-bottom: 16px;
       gap: 4px;
-    }}
-    .tab {{
+      flex-shrink: 0;
+    }
+    .tab {
       border: none;
       background: transparent;
       padding: 8px 16px;
@@ -586,14 +617,14 @@ html = f"""<!DOCTYPE html>
       font-weight: 600;
       color: var(--muted);
       cursor: pointer;
-    }}
-    .tab.active {{
+    }
+    .tab.active {
       background: var(--surface);
       color: var(--primary-dark);
       box-shadow: var(--shadow);
-    }}
+    }
 
-    .controls {{
+    .controls {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius);
@@ -601,24 +632,25 @@ html = f"""<!DOCTYPE html>
       margin-bottom: 16px;
       box-shadow: var(--shadow);
       display: grid;
-      grid-template-columns: 1.8fr 1.5fr 1.1fr 1.1fr 0.9fr 1fr;
+      grid-template-columns: 1.7fr 1.4fr 1.1fr 1.2fr 1.1fr 1fr;
       gap: 12px;
       align-items: end;
-    }}
-    @media (max-width: 1180px) {{
-      .controls {{ grid-template-columns: 1fr 1fr 1fr; }}
-    }}
-    @media (max-width: 640px) {{
-      .controls {{ grid-template-columns: 1fr; }}
-    }}
-    .field label {{
+    }
+    @media (max-width: 1180px) {
+      .controls { grid-template-columns: 1fr 1fr 1fr; }
+    }
+    @media (max-width: 640px) {
+      .controls { grid-template-columns: 1fr; }
+      .major-ms { min-width: 100%; }
+    }
+    .field label {
       display: block;
       font-size: 0.76rem;
       font-weight: 600;
       color: var(--muted);
       margin-bottom: 5px;
-    }}
-    .field input, .field select {{
+    }
+    .field input, .field select {
       width: 100%;
       padding: 8px 10px;
       border: 1px solid var(--border);
@@ -626,18 +658,16 @@ html = f"""<!DOCTYPE html>
       background: #fff;
       font-size: 0.85rem;
       color: var(--text);
-    }}
-    .field input:focus, .field select:focus {{
+    }
+    .field input:focus, .field select:focus {
       outline: none;
       border-color: var(--primary);
       box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.14);
-    }}
+    }
 
     /* Custom Multi-Select Dropdown */
-    .ms-wrap {{
-      position: relative;
-    }}
-    .ms-trigger {{
+    .ms-wrap { position: relative; }
+    .ms-trigger {
       width: 100%;
       display: flex;
       align-items: center;
@@ -652,21 +682,19 @@ html = f"""<!DOCTYPE html>
       cursor: pointer;
       text-align: left;
       transition: border-color 0.15s ease, box-shadow 0.15s ease;
-    }}
-    .ms-trigger:hover {{
-      border-color: #cbd5e1;
-    }}
-    .ms-wrap.open .ms-trigger {{
+    }
+    .ms-trigger:hover { border-color: #cbd5e1; }
+    .ms-wrap.open .ms-trigger {
       border-color: var(--primary);
       box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.14);
-    }}
-    .ms-trigger-text {{
+    }
+    .ms-trigger-text {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
       flex: 1;
-    }}
-    .ms-count {{
+    }
+    .ms-count {
       background: var(--primary-soft);
       color: var(--primary-dark);
       font-size: 0.72rem;
@@ -674,73 +702,67 @@ html = f"""<!DOCTYPE html>
       padding: 1px 7px;
       border-radius: 999px;
       flex-shrink: 0;
-    }}
-    .ms-caret {{
+    }
+    .ms-caret {
       font-size: 0.7rem;
       color: var(--muted);
       flex-shrink: 0;
       transition: transform 0.15s ease;
-    }}
-    .ms-wrap.open .ms-caret {{
-      transform: rotate(180deg);
-    }}
-    .ms-panel {{
+    }
+    .ms-wrap.open .ms-caret { transform: rotate(180deg); }
+    .ms-panel {
       display: none;
       position: absolute;
       top: calc(100% + 6px);
       left: 0;
       min-width: 100%;
       width: max-content;
-      max-width: min(380px, 90vw);
+      max-width: min(420px, 92vw);
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 10px;
       box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
       z-index: 60;
       overflow: hidden;
-    }}
-    .ms-wrap.open .ms-panel {{
-      display: block;
-    }}
-    .ms-head {{
+    }
+    .ms-wrap.open .ms-panel { display: block; }
+    .ms-head {
       padding: 8px 10px;
       border-bottom: 1px solid var(--border);
       background: var(--surface-2);
       display: flex;
       flex-direction: column;
       gap: 6px;
-    }}
-    .ms-search {{
+    }
+    .ms-search {
       width: 100%;
       padding: 6px 8px;
       border: 1px solid var(--border);
       border-radius: 6px;
       font-size: 0.82rem;
       background: #fff;
-    }}
-    .ms-actions {{
+    }
+    .ms-actions {
       display: flex;
       justify-content: space-between;
       align-items: center;
       font-size: 0.76rem;
-    }}
-    .ms-link {{
+    }
+    .ms-link {
       border: none;
       background: none;
       color: var(--primary-dark);
       font-weight: 600;
       cursor: pointer;
       padding: 2px 4px;
-    }}
-    .ms-link:hover {{
-      text-decoration: underline;
-    }}
-    .ms-list {{
-      max-height: 260px;
+    }
+    .ms-link:hover { text-decoration: underline; }
+    .ms-list {
+      max-height: 280px;
       overflow-y: auto;
       padding: 4px;
-    }}
-    .ms-item {{
+    }
+    .ms-item {
       display: flex;
       align-items: flex-start;
       gap: 8px;
@@ -749,28 +771,23 @@ html = f"""<!DOCTYPE html>
       cursor: pointer;
       font-size: 0.83rem;
       user-select: none;
-    }}
-    .ms-item:hover {{
-      background: var(--surface-2);
-    }}
-    .ms-item input[type="checkbox"] {{
+    }
+    .ms-item:hover { background: var(--surface-2); }
+    .ms-item input[type="checkbox"] {
       width: 15px;
       height: 15px;
       margin: 2px 0 0;
       accent-color: var(--primary);
       flex-shrink: 0;
       cursor: pointer;
-    }}
-    .ms-item-body {{
-      flex: 1;
-      min-width: 0;
-    }}
-    .ms-item-title {{
+    }
+    .ms-item-body { flex: 1; min-width: 0; }
+    .ms-item-title {
       font-weight: 600;
       color: var(--text);
       line-height: 1.3;
-    }}
-    .ms-item-sub {{
+    }
+    .ms-item-sub {
       font-size: 0.74rem;
       color: var(--muted);
       margin-top: 2px;
@@ -778,9 +795,17 @@ html = f"""<!DOCTYPE html>
       align-items: center;
       gap: 6px;
       flex-wrap: wrap;
-    }}
+    }
+    .ms-hint {
+      padding: 6px 10px;
+      font-size: 0.74rem;
+      color: var(--muted);
+      background: var(--surface-2);
+      border-top: 1px solid var(--border);
+      text-align: center;
+    }
 
-    .toolbar {{
+    .toolbar {
       display: flex;
       flex-wrap: wrap;
       justify-content: space-between;
@@ -789,9 +814,9 @@ html = f"""<!DOCTYPE html>
       margin-bottom: 10px;
       font-size: 0.85rem;
       color: var(--muted);
-    }}
+    }
 
-    .note-banner {{
+    .note-banner {
       background: #fffbeb;
       border: 1px solid #fde68a;
       color: #92400e;
@@ -799,21 +824,21 @@ html = f"""<!DOCTYPE html>
       padding: 10px 14px;
       font-size: 0.82rem;
       margin-bottom: 14px;
-    }}
+    }
 
-    .table-wrap {{
+    .table-wrap {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius);
       box-shadow: var(--shadow);
       overflow-x: auto;
-    }}
-    table {{
+    }
+    table {
       width: 100%;
       border-collapse: collapse;
       font-size: 0.85rem;
-    }}
-    thead th {{
+    }
+    thead th {
       position: sticky;
       top: 0;
       background: var(--surface-2);
@@ -828,33 +853,25 @@ html = f"""<!DOCTYPE html>
       white-space: nowrap;
       cursor: pointer;
       user-select: none;
-    }}
-    thead th:hover {{
-      color: var(--text);
-    }}
-    thead th.num, tbody td.num {{
-      text-align: right;
-    }}
-    tbody tr {{
+    }
+    thead th:hover { color: var(--text); }
+    thead th.num, tbody td.num { text-align: right; }
+    tbody tr {
       border-bottom: 1px solid var(--border);
       transition: background 0.1s ease;
-    }}
-    tbody tr:last-child {{
-      border-bottom: none;
-    }}
-    tbody tr:hover {{
-      background: #f8fafc;
-    }}
-    tbody td {{
+    }
+    tbody tr:last-child { border-bottom: none; }
+    tbody tr:hover { background: #f8fafc; }
+    tbody td {
       padding: 12px 12px;
       vertical-align: top;
-    }}
-    .rank {{
+    }
+    .rank {
       font-weight: 700;
       color: var(--muted);
       width: 44px;
-    }}
-    .kebutuhan-pill {{
+    }
+    .kebutuhan-pill {
       display: inline-block;
       min-width: 46px;
       text-align: center;
@@ -864,12 +881,12 @@ html = f"""<!DOCTYPE html>
       font-size: 0.88rem;
       background: var(--primary-soft);
       color: var(--primary-dark);
-    }}
-    .kebutuhan-pill.high {{
+    }
+    .kebutuhan-pill.high {
       background: var(--accent-soft);
       color: var(--accent);
-    }}
-    .skb-pill {{
+    }
+    .skb-pill {
       display: inline-block;
       padding: 3px 9px;
       border-radius: 999px;
@@ -877,29 +894,20 @@ html = f"""<!DOCTYPE html>
       font-weight: 700;
       white-space: nowrap;
       cursor: help;
-    }}
-    .skb-pill.full_cat {{
-      background: var(--accent-soft);
-      color: var(--accent);
-    }}
-    .skb-pill.mixed {{
-      background: var(--warn-soft);
-      color: var(--warn);
-    }}
-    .skb-pill.non_cat {{
-      background: var(--danger-soft);
-      color: var(--danger);
-    }}
-    .jabatan-title {{
+    }
+    .skb-pill.full_cat { background: var(--accent-soft); color: var(--accent); }
+    .skb-pill.mixed { background: var(--warn-soft); color: var(--warn); }
+    .skb-pill.non_cat { background: var(--danger-soft); color: var(--danger); }
+    .jabatan-title {
       font-weight: 700;
       color: var(--text);
       margin-bottom: 3px;
-    }}
-    .lokasi-text {{
+    }
+    .lokasi-text {
       font-size: 0.8rem;
       color: var(--muted);
-    }}
-    .prov-tag {{
+    }
+    .prov-tag {
       display: inline-block;
       margin-top: 4px;
       padding: 1px 7px;
@@ -908,17 +916,14 @@ html = f"""<!DOCTYPE html>
       font-weight: 600;
       background: #eef2ff;
       color: #4338ca;
-    }}
-    .instansi-name {{
-      font-weight: 600;
-      color: var(--text);
-    }}
-    .salary {{
+    }
+    .instansi-name { font-weight: 600; color: var(--text); }
+    .salary {
       white-space: nowrap;
       font-weight: 600;
       font-variant-numeric: tabular-nums;
-    }}
-    .pend-badge {{
+    }
+    .pend-badge {
       display: inline-block;
       padding: 2px 8px;
       border-radius: 6px;
@@ -927,46 +932,36 @@ html = f"""<!DOCTYPE html>
       background: var(--surface-2);
       color: var(--muted);
       white-space: nowrap;
-    }}
-    .pend-badge.focused {{
-      background: var(--accent-soft);
-      color: var(--accent);
-    }}
-    .pend-badge.broad {{
-      background: var(--warn-soft);
-      color: var(--warn);
-    }}
+    }
+    .pend-badge.focused { background: var(--accent-soft); color: var(--accent); }
+    .pend-badge.broad { background: var(--warn-soft); color: var(--warn); }
 
-    .pagination {{
+    .pagination {
       display: flex;
       flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
       gap: 12px;
       margin-top: 14px;
-    }}
-    .page-btns {{
-      display: flex;
-      gap: 6px;
-      align-items: center;
-    }}
+    }
+    .page-btns { display: flex; gap: 6px; align-items: center; }
 
-    .inst-bar-bg {{
+    .inst-bar-bg {
       width: 100%;
       height: 10px;
       background: var(--surface-2);
       border-radius: 999px;
       overflow: hidden;
       min-width: 100px;
-    }}
-    .inst-bar-fill {{
+    }
+    .inst-bar-fill {
       height: 100%;
       background: linear-gradient(90deg, var(--primary), #38bdf8);
       border-radius: 999px;
-    }}
+    }
 
     /* Modal */
-    .modal-backdrop {{
+    .modal-backdrop {
       position: fixed;
       inset: 0;
       background: rgba(15, 23, 42, 0.55);
@@ -975,11 +970,9 @@ html = f"""<!DOCTYPE html>
       justify-content: center;
       padding: 20px;
       z-index: 100;
-    }}
-    .modal-backdrop.open {{
-      display: flex;
-    }}
-    .modal {{
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
       background: var(--surface);
       border-radius: 14px;
       max-width: 780px;
@@ -988,8 +981,8 @@ html = f"""<!DOCTYPE html>
       overflow-y: auto;
       padding: 24px;
       box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25);
-    }}
-    .modal-header {{
+    }
+    .modal-header {
       display: flex;
       justify-content: space-between;
       align-items: flex-start;
@@ -997,75 +990,62 @@ html = f"""<!DOCTYPE html>
       border-bottom: 1px solid var(--border);
       padding-bottom: 14px;
       margin-bottom: 16px;
-    }}
-    .modal-header h2 {{
-      margin: 0 0 4px;
-      font-size: 1.2rem;
-    }}
-    .detail-grid {{
+    }
+    .modal-header h2 { margin: 0 0 4px; font-size: 1.2rem; }
+    .detail-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
       gap: 10px;
       margin-bottom: 16px;
-    }}
-    .detail-box {{
+    }
+    .detail-box {
       background: var(--surface-2);
       border-radius: 10px;
       padding: 10px 12px;
-    }}
-    .detail-box .lbl {{
+    }
+    .detail-box .lbl {
       font-size: 0.72rem;
       font-weight: 700;
       color: var(--muted);
       text-transform: uppercase;
-    }}
-    .detail-box .val {{
+    }
+    .detail-box .val {
       font-size: 0.94rem;
       font-weight: 700;
       margin-top: 2px;
-    }}
-    .skb-callout {{
+    }
+    .skb-callout {
       border-radius: 10px;
       padding: 12px 14px;
       font-size: 0.86rem;
       margin-bottom: 14px;
       border: 1px solid var(--border);
       background: var(--surface-2);
-    }}
-    .section-title {{
+    }
+    .section-title {
       font-size: 0.8rem;
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.04em;
       color: var(--muted);
       margin: 16px 0 8px;
-    }}
-    .chip-list {{
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-    }}
-    .chip {{
+    }
+    .chip-list { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip {
       padding: 4px 9px;
       border-radius: 6px;
       font-size: 0.78rem;
       background: var(--surface-2);
       color: var(--text);
-    }}
-    .chip.highlight {{
+    }
+    .chip.highlight {
       background: var(--primary-soft);
       color: var(--primary-dark);
       font-weight: 700;
-    }}
-    .syarat-list {{
-      margin: 0;
-      padding-left: 18px;
-      font-size: 0.85rem;
-    }}
-    .syarat-list li {{
-      margin-bottom: 6px;
-    }}
-    .hidden {{ display: none !important; }}
+    }
+    .syarat-list { margin: 0; padding-left: 18px; font-size: 0.85rem; }
+    .syarat-list li { margin-bottom: 6px; }
+    .hidden { display: none !important; }
   </style>
 </head>
 <body>
@@ -1076,7 +1056,6 @@ html = f"""<!DOCTYPE html>
         <div class="badges">
           <span class="badge" id="metaEvent"></span>
           <span class="badge" id="metaJenis"></span>
-          <span class="badge" id="metaPend"></span>
           <span class="badge neutral" id="metaTime"></span>
         </div>
       </div>
@@ -1087,8 +1066,29 @@ html = f"""<!DOCTYPE html>
     </header>
 
     <div class="major-bar">
-      <div class="major-switcher" id="majorSwitcher" role="tablist" aria-label="Pilih Jurusan"></div>
-      <div class="tabs" style="margin-bottom:0;">
+      <div class="major-picker">
+        <span class="major-picker-label">Pendidikan / Jurusan</span>
+        <div class="ms-wrap major-ms" id="msMajor">
+          <button type="button" class="ms-trigger" aria-haspopup="listbox" aria-expanded="false">
+            <span class="ms-trigger-text" id="msMajorText">Pilih jurusan...</span>
+            <span class="ms-count hidden" id="msMajorCount"></span>
+            <span class="ms-caret">▼</span>
+          </button>
+          <div class="ms-panel">
+            <div class="ms-head">
+              <input type="text" class="ms-search" id="msMajorSearch" placeholder="Ketik jurusan (cth: S-1 TEKNIK INFORMATIKA, S-1 AKUNTANSI)..." />
+              <div class="ms-actions">
+                <span style="color:var(--muted);" id="msMajorStats"></span>
+                <button type="button" class="ms-link" id="msMajorClear">Semua Jurusan</button>
+              </div>
+            </div>
+            <div class="ms-list" id="msMajorList"></div>
+            <div class="ms-hint hidden" id="msMajorHint"></div>
+          </div>
+        </div>
+        <div class="major-chips" id="majorChips"></div>
+      </div>
+      <div class="tabs">
         <button class="tab active" data-tab="table">Daftar Formasi</button>
         <button class="tab" data-tab="instansi">Ringkasan per Instansi</button>
       </div>
@@ -1167,18 +1167,6 @@ html = f"""<!DOCTYPE html>
           </div>
         </div>
         <div class="field">
-          <label for="fSort">Urutkan</label>
-          <select id="fSort">
-            <option value="jumlah_desc">Kebutuhan: Terbanyak → Terkecil</option>
-            <option value="jumlah_asc">Kebutuhan: Terkecil → Terbanyak</option>
-            <option value="gaji_max_desc">Gaji Max: Tertinggi → Terendah</option>
-            <option value="gaji_min_desc">Gaji Min: Tertinggi → Terendah</option>
-            <option value="pend_asc">Jurusan Pesaing: Paling Sedikit</option>
-            <option value="instansi_asc">Instansi: A → Z</option>
-            <option value="jabatan_asc">Jabatan: A → Z</option>
-          </select>
-        </div>
-        <div class="field">
           <label>Provinsi</label>
           <div class="ms-wrap" id="msProv">
             <button type="button" class="ms-trigger" aria-haspopup="listbox" aria-expanded="false">
@@ -1199,9 +1187,21 @@ html = f"""<!DOCTYPE html>
           </div>
         </div>
         <div class="field">
+          <label for="fSort">Urutkan</label>
+          <select id="fSort">
+            <option value="jumlah_desc">Kebutuhan: Terbanyak → Terkecil</option>
+            <option value="jumlah_asc">Kebutuhan: Terkecil → Terbanyak</option>
+            <option value="gaji_max_desc">Gaji Max: Tertinggi → Terendah</option>
+            <option value="gaji_min_desc">Gaji Min: Tertinggi → Terendah</option>
+            <option value="pend_asc">Jurusan Pesaing: Paling Sedikit</option>
+            <option value="instansi_asc">Instansi: A → Z</option>
+            <option value="jabatan_asc">Jabatan: A → Z</option>
+          </select>
+        </div>
+        <div class="field">
           <label for="fMaxPend">Spesifikasi Jurusan</label>
           <select id="fMaxPend">
-            <option value="999">Semua</option>
+            <option value="9999">Semua</option>
             <option value="5">Sangat Spesifik (≤ 5)</option>
             <option value="10">Spesifik (≤ 10)</option>
             <option value="20">Menengah (≤ 20)</option>
@@ -1217,7 +1217,7 @@ html = f"""<!DOCTYPE html>
             <option value="25">25</option>
             <option value="50" selected>50</option>
             <option value="100">100</option>
-            <option value="9999">Semua</option>
+            <option value="250">250</option>
           </select>
           baris per halaman
         </div>
@@ -1294,403 +1294,521 @@ html = f"""<!DOCTYPE html>
     </div>
   </div>
 
+  <script src="data.js"></script>
   <script>
-    const DATA = {json_str};
-    const ALL_RECORDS = DATA.records;
-    const SYARAT = DATA.syaratPool;
-    const MAJORS = DATA.majors;
+    const RAW = window.__CPNS_DATA__;
+    if (!RAW) {
+      document.body.innerHTML = '<div style="padding:40px;text-align:center;font-family:sans-serif;">Gagal memuat <code>data.js</code>. Pastikan file <code>data.js</code> berada di folder yang sama dengan <code>index.html</code>.</div>';
+      throw new Error('Missing window.__CPNS_DATA__');
+    }
+
+    const INST_POOL = RAW.inst;   // [name, skbType, skbLabel, skbDetail]
+    const JAB_POOL = RAW.jab;
+    const PROV_POOL = RAW.prov;
+    const PEND_POOL = RAW.pend;
+    const JD_POOL = RAW.jd;
+    const SY_POOL = RAW.sy;
+
+    // Expand records into lightweight objects referencing pools
+    const ALL_RECORDS = RAW.r.map(x => {
+      const inst = INST_POOL[x[1]];
+      return {
+        id: x[0],
+        instIdx: x[1],
+        instansi: inst[0],
+        skbType: inst[1],
+        skbLabel: inst[2],
+        skbDetail: inst[3],
+        jabatan: JAB_POOL[x[2]],
+        lokasi: x[3],
+        provinsi: PROV_POOL[x[4]],
+        jumlah: x[5],
+        gajiMin: x[6],
+        gajiMax: x[7],
+        usiaMin: x[8],
+        usiaMax: x[9],
+        pendIds: x[10],
+        pendCount: x[10].length,
+        jdIdx: x[11],
+        syaratIds: x[12],
+      };
+    });
+
+    // Build major index (with formasi count & SEMUA JURUSAN mapping)
+    const parsePend = s => {
+      const i = s.indexOf(' ');
+      return i === -1 ? { jenjang: s, jurusan: '' } : { jenjang: s.slice(0, i), jurusan: s.slice(i + 1).trim() };
+    };
+    const semuaByJenjang = new Map(); // jenjang -> pendId of "<JENJANG> SEMUA JURUSAN"
+    PEND_POOL.forEach((p, idx) => {
+      const { jenjang, jurusan } = parsePend(p);
+      if (jurusan === 'SEMUA JURUSAN') semuaByJenjang.set(jenjang, idx);
+    });
+
+    const pendFormasiCount = new Int32Array(PEND_POOL.length);
+    for (const r of ALL_RECORDS) {
+      for (const pid of r.pendIds) pendFormasiCount[pid]++;
+    }
+    const MAJOR_LIST = PEND_POOL.map((name, idx) => ({
+      id: idx,
+      name,
+      low: name.toLowerCase(),
+      count: pendFormasiCount[idx],
+    })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'id'));
+
+    const defaultMajorId = PEND_POOL.indexOf(RAW.meta.defaultMajor);
 
     const fmtNum = n => new Intl.NumberFormat('id-ID').format(n || 0);
     const fmtRp = n => n ? 'Rp ' + fmtNum(n) : '-';
     const fmtRpShort = n => n ? (n / 1e6).toFixed(2).replace('.', ',') + ' jt' : '-';
-    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}}[c]));
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-    document.getElementById('metaEvent').textContent = DATA.meta.event;
-    document.getElementById('metaJenis').textContent = 'Jenis: ' + DATA.meta.jenisFormasi;
-    document.getElementById('metaTime').textContent = 'Diambil: ' + DATA.meta.scrapedAt;
+    document.getElementById('metaEvent').textContent = RAW.meta.event;
+    document.getElementById('metaJenis').textContent = 'Jenis: ' + RAW.meta.jenisFormasi;
+    document.getElementById('metaTime').textContent = 'Diambil: ' + RAW.meta.scrapedAt;
+    document.getElementById('msMajorStats').textContent = `${fmtNum(MAJOR_LIST.length)} jurusan`;
 
     const instBody = document.getElementById('instBody');
-    const majorSwitcher = document.getElementById('majorSwitcher');
-
     const SKB_OPTIONS = [
-      {{ value: 'full_cat', label: 'Full CAT', sub: '100% CAT BKN tanpa tes tambahan' }},
-      {{ value: 'mixed', label: 'Tergantung Jabatan', sub: 'Umumnya CAT untuk tenaga teknis' }},
-      {{ value: 'non_cat', label: 'CAT + Non-CAT', sub: 'Ada tes tambahan (wawancara/psikotes/fisik)' }}
+      { value: 'full_cat', label: 'Full CAT', sub: '100% CAT BKN tanpa tes tambahan' },
+      { value: 'mixed', label: 'Tergantung Jabatan', sub: 'Umumnya CAT untuk tenaga teknis' },
+      { value: 'non_cat', label: 'CAT + Non-CAT', sub: 'Ada tes tambahan (wawancara/psikotes/fisik)' }
     ];
 
-    // State
-    let state = {{
-      major: 'TI',
+    let state = {
+      majors: new Set(defaultMajorId >= 0 ? [defaultMajorId] : []),
       q: '',
       instansi: new Set(),
       skb: new Set(),
       prov: new Set(),
       sort: 'jumlah_desc',
-      maxPend: 999,
+      maxPend: 9999,
       page: 1,
       pageSize: 50
-    }};
+    };
     let ACTIVE_MAJOR_RECORDS = [];
     let ACTIVE_INST_LIST = [];
     let ACTIVE_PROV_LIST = [];
     let totalAllKebutuhan = 0;
     let currentFiltered = [];
 
-    function getMajorLabel(code) {{
-      return MAJORS.find(m => m.code === code)?.label || code;
-    }}
-
     // Multi-select dropdown open/close helpers
-    function closeAllMultiSelects(exceptEl = null) {{
-      document.querySelectorAll('.ms-wrap.open').forEach(el => {{
-        if (el !== exceptEl) {{
+    function closeAllMultiSelects(exceptEl = null) {
+      document.querySelectorAll('.ms-wrap.open').forEach(el => {
+        if (el !== exceptEl) {
           el.classList.remove('open');
           el.querySelector('.ms-trigger')?.setAttribute('aria-expanded', 'false');
-        }}
-      }});
-    }}
+        }
+      });
+    }
 
-    ['msInstansi', 'msSkb', 'msProv'].forEach(id => {{
+    ['msMajor', 'msInstansi', 'msSkb', 'msProv'].forEach(id => {
       const wrap = document.getElementById(id);
       const trigger = wrap.querySelector('.ms-trigger');
-      trigger.addEventListener('click', e => {{
+      trigger.addEventListener('click', e => {
         e.stopPropagation();
         const isOpen = wrap.classList.contains('open');
         closeAllMultiSelects(wrap);
         wrap.classList.toggle('open', !isOpen);
         trigger.setAttribute('aria-expanded', String(!isOpen));
-        if (!isOpen && id === 'msInstansi') {{
-          document.getElementById('msInstansiSearch')?.focus();
-        }}
-        if (!isOpen && id === 'msProv') {{
-          document.getElementById('msProvSearch')?.focus();
-        }}
-      }});
+        if (!isOpen) {
+          wrap.querySelector('.ms-search')?.focus();
+        }
+      });
       wrap.querySelector('.ms-panel').addEventListener('click', e => e.stopPropagation());
-    }});
+    });
     document.addEventListener('click', () => closeAllMultiSelects());
 
-    function renderInstansiMultiSelect() {{
+    // --- Major Multi-Select ---
+    function renderMajorMultiSelect() {
+      const searchQ = (document.getElementById('msMajorSearch').value || '').trim().toLowerCase();
+      const listEl = document.getElementById('msMajorList');
+      const hintEl = document.getElementById('msMajorHint');
+
+      // Pin selected items at top when not searching, or match query
+      let matches;
+      if (searchQ) {
+        const terms = searchQ.split(/\s+/).filter(Boolean);
+        matches = MAJOR_LIST.filter(m => terms.every(t => m.low.includes(t)));
+      } else {
+        const selected = MAJOR_LIST.filter(m => state.majors.has(m.id));
+        const rest = MAJOR_LIST.filter(m => !state.majors.has(m.id));
+        matches = selected.concat(rest);
+      }
+
+      const LIMIT = 80;
+      const slice = matches.slice(0, LIMIT);
+      if (!slice.length) {
+        listEl.innerHTML = '<div style="padding:12px;text-align:center;font-size:0.8rem;color:var(--muted);">Tidak ada jurusan cocok.</div>';
+        hintEl.classList.add('hidden');
+      } else {
+        listEl.innerHTML = slice.map(m => {
+          const checked = state.majors.has(m.id) ? 'checked' : '';
+          return `
+            <label class="ms-item">
+              <input type="checkbox" value="${m.id}" ${checked} />
+              <div class="ms-item-body">
+                <div class="ms-item-title">${esc(m.name)}</div>
+                <div class="ms-item-sub"><span>${fmtNum(m.count)} formasi</span></div>
+              </div>
+            </label>
+          `;
+        }).join('');
+        listEl.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+          cb.addEventListener('change', () => {
+            const id = Number(cb.value);
+            if (cb.checked) state.majors.add(id);
+            else state.majors.delete(id);
+            state.page = 1;
+            rebuildForMajors();
+          });
+        });
+        if (matches.length > LIMIT) {
+          hintEl.textContent = `Menampilkan ${LIMIT} dari ${fmtNum(matches.length)} jurusan — ketik untuk mempersempit`;
+          hintEl.classList.remove('hidden');
+        } else {
+          hintEl.classList.add('hidden');
+        }
+      }
+      updateMajorTriggerAndChips();
+    }
+
+    function updateMajorTriggerAndChips() {
+      const txt = document.getElementById('msMajorText');
+      const cnt = document.getElementById('msMajorCount');
+      const chips = document.getElementById('majorChips');
+      const n = state.majors.size;
+      if (n === 0) {
+        txt.textContent = `Semua Jurusan (${fmtNum(MAJOR_LIST.length)})`;
+        cnt.classList.add('hidden');
+        chips.innerHTML = '';
+      } else {
+        const names = Array.from(state.majors).map(id => ({ id, name: PEND_POOL[id] }));
+        txt.textContent = n === 1 ? names[0].name : `${n} Jurusan dipilih`;
+        cnt.textContent = String(n);
+        cnt.classList.remove('hidden');
+        chips.innerHTML = names.map(item => `
+          <span class="major-chip">
+            ${esc(item.name)}
+            <button type="button" title="Hapus" onclick="removeMajor(${item.id})">✕</button>
+          </span>
+        `).join('');
+      }
+    }
+
+    window.removeMajor = function(id) {
+      state.majors.delete(id);
+      state.page = 1;
+      rebuildForMajors();
+    };
+
+    document.getElementById('msMajorSearch').addEventListener('input', () => renderMajorMultiSelect());
+    document.getElementById('msMajorClear').addEventListener('click', () => {
+      state.majors.clear();
+      document.getElementById('msMajorSearch').value = '';
+      state.page = 1;
+      rebuildForMajors();
+    });
+
+    // --- Instansi Multi-Select ---
+    function renderInstansiMultiSelect() {
       const searchQ = (document.getElementById('msInstansiSearch').value || '').trim().toLowerCase();
       const listEl = document.getElementById('msInstansiList');
       const visible = ACTIVE_INST_LIST.filter(i => !searchQ || i.name.toLowerCase().includes(searchQ) || i.skbLabel.toLowerCase().includes(searchQ));
-      if (!visible.length) {{
+      if (!visible.length) {
         listEl.innerHTML = '<div style="padding:12px;text-align:center;font-size:0.8rem;color:var(--muted);">Tidak ada instansi cocok.</div>';
-      }} else {{
-        listEl.innerHTML = visible.map(i => {{
+      } else {
+        listEl.innerHTML = visible.map(i => {
           const checked = state.instansi.has(i.name) ? 'checked' : '';
           return `
             <label class="ms-item">
-              <input type="checkbox" value="${{esc(i.name)}}" ${{checked}} />
+              <input type="checkbox" value="${esc(i.name)}" ${checked} />
               <div class="ms-item-body">
-                <div class="ms-item-title">${{esc(i.name)}}</div>
+                <div class="ms-item-title">${esc(i.name)}</div>
                 <div class="ms-item-sub">
-                  <span class="skb-pill ${{i.skbType}}" style="font-size:0.68rem;padding:1px 6px;">${{esc(i.skbLabel)}}</span>
-                  <span>${{fmtNum(i.total)}} kebutuhan • ${{i.count}} formasi</span>
+                  <span class="skb-pill ${i.skbType}" style="font-size:0.68rem;padding:1px 6px;">${esc(i.skbLabel)}</span>
+                  <span>${fmtNum(i.total)} kebutuhan • ${fmtNum(i.count)} formasi</span>
                 </div>
               </div>
             </label>
           `;
-        }}).join('');
-        listEl.querySelectorAll('input[type="checkbox"]').forEach(cb => {{
-          cb.addEventListener('change', () => {{
+        }).join('');
+        listEl.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+          cb.addEventListener('change', () => {
             if (cb.checked) state.instansi.add(cb.value);
             else state.instansi.delete(cb.value);
             state.page = 1;
             updateInstansiTrigger();
             applyFilters();
-          }});
-        }});
-      }}
+          });
+        });
+      }
       updateInstansiTrigger();
-    }}
+    }
 
-    function updateInstansiTrigger() {{
+    function updateInstansiTrigger() {
       const txt = document.getElementById('msInstansiText');
       const cnt = document.getElementById('msInstansiCount');
       const n = state.instansi.size;
-      if (n === 0) {{
-        txt.textContent = `Semua Instansi (${{ACTIVE_INST_LIST.length}})`;
+      if (n === 0) {
+        txt.textContent = `Semua Instansi (${ACTIVE_INST_LIST.length})`;
         cnt.classList.add('hidden');
-      }} else if (n === 1) {{
+      } else if (n === 1) {
         txt.textContent = Array.from(state.instansi)[0];
         cnt.textContent = '1';
         cnt.classList.remove('hidden');
-      }} else {{
-        txt.textContent = `${{n}} Instansi dipilih`;
+      } else {
+        txt.textContent = `${n} Instansi dipilih`;
         cnt.textContent = String(n);
         cnt.classList.remove('hidden');
-      }}
-    }}
+      }
+    }
 
-    function renderSkbMultiSelect() {{
+    // --- SKB Multi-Select ---
+    function renderSkbMultiSelect() {
       const listEl = document.getElementById('msSkbList');
-      listEl.innerHTML = SKB_OPTIONS.map(opt => {{
+      listEl.innerHTML = SKB_OPTIONS.map(opt => {
         const checked = state.skb.has(opt.value) ? 'checked' : '';
         return `
           <label class="ms-item">
-            <input type="checkbox" value="${{opt.value}}" ${{checked}} />
+            <input type="checkbox" value="${opt.value}" ${checked} />
             <div class="ms-item-body">
-              <div class="ms-item-title"><span class="skb-pill ${{opt.value}}" style="font-size:0.72rem;padding:2px 8px;">${{esc(opt.label)}}</span></div>
-              <div class="ms-item-sub">${{esc(opt.sub)}}</div>
+              <div class="ms-item-title"><span class="skb-pill ${opt.value}" style="font-size:0.72rem;padding:2px 8px;">${esc(opt.label)}</span></div>
+              <div class="ms-item-sub">${esc(opt.sub)}</div>
             </div>
           </label>
         `;
-      }}).join('');
-      listEl.querySelectorAll('input[type="checkbox"]').forEach(cb => {{
-        cb.addEventListener('change', () => {{
+      }).join('');
+      listEl.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+        cb.addEventListener('change', () => {
           if (cb.checked) state.skb.add(cb.value);
           else state.skb.delete(cb.value);
           state.page = 1;
           updateSkbTrigger();
           applyFilters();
-        }});
-      }});
+        });
+      });
       updateSkbTrigger();
-    }}
+    }
 
-    function updateSkbTrigger() {{
+    function updateSkbTrigger() {
       const txt = document.getElementById('msSkbText');
       const cnt = document.getElementById('msSkbCount');
       const n = state.skb.size;
-      if (n === 0) {{
+      if (n === 0) {
         txt.textContent = 'Semua Jenis SKB';
         cnt.classList.add('hidden');
-      }} else {{
+      } else {
         const labels = SKB_OPTIONS.filter(o => state.skb.has(o.value)).map(o => o.label);
         txt.textContent = labels.join(', ');
         cnt.textContent = String(n);
         cnt.classList.remove('hidden');
-      }}
-    }}
+      }
+    }
 
-    document.getElementById('msInstansiSearch').addEventListener('input', () => renderInstansiMultiSelect());
-    document.getElementById('msInstansiAll').addEventListener('click', () => {{
-      const searchQ = (document.getElementById('msInstansiSearch').value || '').trim().toLowerCase();
-      ACTIVE_INST_LIST.forEach(i => {{
-        if (!searchQ || i.name.toLowerCase().includes(searchQ) || i.skbLabel.toLowerCase().includes(searchQ)) {{
-          state.instansi.add(i.name);
-        }}
-      }});
-      state.page = 1;
-      renderInstansiMultiSelect();
-      applyFilters();
-    }});
-    document.getElementById('msInstansiClear').addEventListener('click', () => {{
-      state.instansi.clear();
-      state.page = 1;
-      renderInstansiMultiSelect();
-      applyFilters();
-    }});
-    document.getElementById('msSkbAll').addEventListener('click', () => {{
-      SKB_OPTIONS.forEach(o => state.skb.add(o.value));
-      state.page = 1;
-      renderSkbMultiSelect();
-      applyFilters();
-    }});
-    document.getElementById('msSkbClear').addEventListener('click', () => {{
-      state.skb.clear();
-      state.page = 1;
-      renderSkbMultiSelect();
-      applyFilters();
-    }});
-
-    function renderProvMultiSelect() {{
+    // --- Provinsi Multi-Select ---
+    function renderProvMultiSelect() {
       const searchQ = (document.getElementById('msProvSearch').value || '').trim().toLowerCase();
       const listEl = document.getElementById('msProvList');
       const visible = ACTIVE_PROV_LIST.filter(p => !searchQ || p.name.toLowerCase().includes(searchQ));
-      if (!visible.length) {{
+      if (!visible.length) {
         listEl.innerHTML = '<div style="padding:12px;text-align:center;font-size:0.8rem;color:var(--muted);">Tidak ada provinsi cocok.</div>';
-      }} else {{
-        listEl.innerHTML = visible.map(p => {{
+      } else {
+        listEl.innerHTML = visible.map(p => {
           const checked = state.prov.has(p.name) ? 'checked' : '';
           return `
             <label class="ms-item">
-              <input type="checkbox" value="${{esc(p.name)}}" ${{checked}} />
+              <input type="checkbox" value="${esc(p.name)}" ${checked} />
               <div class="ms-item-body">
-                <div class="ms-item-title">${{esc(p.name)}}</div>
-                <div class="ms-item-sub">
-                  <span>${{fmtNum(p.total)}} kebutuhan • ${{p.count}} formasi</span>
-                </div>
+                <div class="ms-item-title">${esc(p.name)}</div>
+                <div class="ms-item-sub"><span>${fmtNum(p.total)} kebutuhan • ${fmtNum(p.count)} formasi</span></div>
               </div>
             </label>
           `;
-        }}).join('');
-        listEl.querySelectorAll('input[type="checkbox"]').forEach(cb => {{
-          cb.addEventListener('change', () => {{
+        }).join('');
+        listEl.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+          cb.addEventListener('change', () => {
             if (cb.checked) state.prov.add(cb.value);
             else state.prov.delete(cb.value);
             state.page = 1;
             updateProvTrigger();
             applyFilters();
-          }});
-        }});
-      }}
+          });
+        });
+      }
       updateProvTrigger();
-    }}
+    }
 
-    function updateProvTrigger() {{
+    function updateProvTrigger() {
       const txt = document.getElementById('msProvText');
       const cnt = document.getElementById('msProvCount');
       const n = state.prov.size;
-      if (n === 0) {{
-        txt.textContent = `Semua Provinsi (${{ACTIVE_PROV_LIST.length}})`;
+      if (n === 0) {
+        txt.textContent = `Semua Provinsi (${ACTIVE_PROV_LIST.length})`;
         cnt.classList.add('hidden');
-      }} else if (n === 1) {{
+      } else if (n === 1) {
         txt.textContent = Array.from(state.prov)[0];
         cnt.textContent = '1';
         cnt.classList.remove('hidden');
-      }} else {{
-        txt.textContent = `${{n}} Provinsi dipilih`;
+      } else {
+        txt.textContent = `${n} Provinsi dipilih`;
         cnt.textContent = String(n);
         cnt.classList.remove('hidden');
-      }}
-    }}
+      }
+    }
+
+    document.getElementById('msInstansiSearch').addEventListener('input', () => renderInstansiMultiSelect());
+    document.getElementById('msInstansiAll').addEventListener('click', () => {
+      const searchQ = (document.getElementById('msInstansiSearch').value || '').trim().toLowerCase();
+      ACTIVE_INST_LIST.forEach(i => {
+        if (!searchQ || i.name.toLowerCase().includes(searchQ) || i.skbLabel.toLowerCase().includes(searchQ)) state.instansi.add(i.name);
+      });
+      state.page = 1;
+      renderInstansiMultiSelect();
+      applyFilters();
+    });
+    document.getElementById('msInstansiClear').addEventListener('click', () => {
+      state.instansi.clear();
+      state.page = 1;
+      renderInstansiMultiSelect();
+      applyFilters();
+    });
+
+    document.getElementById('msSkbAll').addEventListener('click', () => {
+      SKB_OPTIONS.forEach(o => state.skb.add(o.value));
+      state.page = 1;
+      renderSkbMultiSelect();
+      applyFilters();
+    });
+    document.getElementById('msSkbClear').addEventListener('click', () => {
+      state.skb.clear();
+      state.page = 1;
+      renderSkbMultiSelect();
+      applyFilters();
+    });
 
     document.getElementById('msProvSearch').addEventListener('input', () => renderProvMultiSelect());
-    document.getElementById('msProvAll').addEventListener('click', () => {{
+    document.getElementById('msProvAll').addEventListener('click', () => {
       const searchQ = (document.getElementById('msProvSearch').value || '').trim().toLowerCase();
-      ACTIVE_PROV_LIST.forEach(p => {{
+      ACTIVE_PROV_LIST.forEach(p => {
         if (!searchQ || p.name.toLowerCase().includes(searchQ)) state.prov.add(p.name);
-      }});
+      });
       state.page = 1;
       renderProvMultiSelect();
       applyFilters();
-    }});
-    document.getElementById('msProvClear').addEventListener('click', () => {{
+    });
+    document.getElementById('msProvClear').addEventListener('click', () => {
       state.prov.clear();
       state.page = 1;
       renderProvMultiSelect();
       applyFilters();
-    }});
+    });
 
-    // Render major switcher buttons
-    function renderMajorSwitcher() {{
-      majorSwitcher.innerHTML = MAJORS.map(m => {{
-        const cnt = ALL_RECORDS.filter(r => r.m.includes(m.code)).length;
-        const active = state.major === m.code ? 'active' : '';
-        return `<button class="major-btn ${{active}}" data-major="${{m.code}}" role="tab" aria-selected="${{state.major === m.code}}">
-          <span>${{esc(m.label)}}</span>
-          <span class="pill">${{fmtNum(cnt)}}</span>
-        </button>`;
-      }}).join('');
+    function rebuildForMajors() {
+      renderMajorMultiSelect();
 
-      majorSwitcher.querySelectorAll('.major-btn').forEach(btn => {{
-        btn.addEventListener('click', () => {{
-          if (state.major !== btn.dataset.major) {{
-            state.major = btn.dataset.major;
-            state.page = 1;
-            rebuildForMajor();
-          }}
-        }});
-      }});
-    }}
+      if (state.majors.size === 0) {
+        ACTIVE_MAJOR_RECORDS = ALL_RECORDS;
+      } else {
+        // Expand selected majors to also match "<JENJANG> SEMUA JURUSAN" (official SSCASN logic)
+        const targetIds = new Set(state.majors);
+        const semuaJenjangsSelected = new Set();
+        for (const id of state.majors) {
+          const { jenjang, jurusan } = parsePend(PEND_POOL[id]);
+          if (jurusan === 'SEMUA JURUSAN') {
+            semuaJenjangsSelected.add(jenjang);
+          } else if (semuaByJenjang.has(jenjang)) {
+            targetIds.add(semuaByJenjang.get(jenjang));
+          }
+        }
+        if (semuaJenjangsSelected.size > 0) {
+          PEND_POOL.forEach((p, idx) => {
+            if (semuaJenjangsSelected.has(parsePend(p).jenjang)) targetIds.add(idx);
+          });
+        }
+        ACTIVE_MAJOR_RECORDS = ALL_RECORDS.filter(r => r.pendIds.some(pid => targetIds.has(pid)));
+      }
 
-    function rebuildForMajor() {{
-      renderMajorSwitcher();
-      const majorLabel = getMajorLabel(state.major);
-      document.getElementById('metaPend').textContent = majorLabel;
-
-      ACTIVE_MAJOR_RECORDS = ALL_RECORDS.filter(r => r.m.includes(state.major));
       totalAllKebutuhan = ACTIVE_MAJOR_RECORDS.reduce((s, r) => s + r.jumlah, 0);
 
-      // Build instansi summary for active major
+      // Build instansi summary for active majors
       const instMap = new Map();
-      for (const r of ACTIVE_MAJOR_RECORDS) {{
-        if (!instMap.has(r.instansi)) {{
-          instMap.set(r.instansi, {{
-            name: r.instansi,
-            total: 0,
-            count: 0,
-            maxSingle: 0,
-            maxGaji: 0,
-            skbType: r.skbType,
-            skbLabel: r.skbLabel,
-            skbDetail: r.skbDetail
-          }});
-        }}
+      const provMap = new Map();
+      for (const r of ACTIVE_MAJOR_RECORDS) {
+        if (!instMap.has(r.instansi)) {
+          instMap.set(r.instansi, {
+            name: r.instansi, total: 0, count: 0, maxSingle: 0, maxGaji: 0,
+            skbType: r.skbType, skbLabel: r.skbLabel, skbDetail: r.skbDetail
+          });
+        }
         const it = instMap.get(r.instansi);
         it.total += r.jumlah;
         it.count += 1;
         if (r.jumlah > it.maxSingle) it.maxSingle = r.jumlah;
         if (r.gajiMax > it.maxGaji) it.maxGaji = r.gajiMax;
-      }}
-      const instList = Array.from(instMap.values()).sort((a, b) => b.total - a.total);
-      ACTIVE_INST_LIST = instList;
 
-      // Build provinsi list for active major
-      const provMap = new Map();
-      for (const r of ACTIVE_MAJOR_RECORDS) {{
-        if (!provMap.has(r.provinsi)) {{
-          provMap.set(r.provinsi, {{ name: r.provinsi, total: 0, count: 0 }});
-        }}
+        if (!provMap.has(r.provinsi)) {
+          provMap.set(r.provinsi, { name: r.provinsi, total: 0, count: 0 });
+        }
         const pv = provMap.get(r.provinsi);
         pv.total += r.jumlah;
         pv.count += 1;
-      }}
-      const pinned = ['Pusat (DKI Jakarta)', 'Nasional / Multi-Provinsi'];
-      ACTIVE_PROV_LIST = Array.from(provMap.values()).sort((a, b) => {{
-        const pa = pinned.indexOf(a.name);
-        const pb = pinned.indexOf(b.name);
-        if (pa !== -1 || pb !== -1) {{
-          if (pa === -1) return 1;
-          if (pb === -1) return -1;
-          return pa - pb;
-        }}
-        return a.name.localeCompare(b.name, 'id');
-      }});
+      }
 
-      // Drop selected instansi/prov that do not exist in this major
-      for (const name of Array.from(state.instansi)) {{
-        if (!instMap.has(name)) state.instansi.delete(name);
-      }}
-      for (const name of Array.from(state.prov)) {{
-        if (!provMap.has(name)) state.prov.delete(name);
-      }}
+      ACTIVE_INST_LIST = Array.from(instMap.values()).sort((a, b) => b.total - a.total);
+      const pinned = ['Pusat (DKI Jakarta)', 'Nasional / Multi-Provinsi'];
+      ACTIVE_PROV_LIST = Array.from(provMap.values()).sort((a, b) => {
+        const pa = pinned.indexOf(a.name), pb = pinned.indexOf(b.name);
+        if (pa !== -1 || pb !== -1) return pa === -1 ? 1 : pb === -1 ? -1 : pa - pb;
+        return a.name.localeCompare(b.name, 'id');
+      });
+
+      for (const name of Array.from(state.instansi)) { if (!instMap.has(name)) state.instansi.delete(name); }
+      for (const name of Array.from(state.prov)) { if (!provMap.has(name)) state.prov.delete(name); }
 
       renderInstansiMultiSelect();
       renderSkbMultiSelect();
       renderProvMultiSelect();
 
-      instBody.innerHTML = instList.map((it, idx) => {{
+      instBody.innerHTML = ACTIVE_INST_LIST.map((it, idx) => {
         const pct = totalAllKebutuhan ? (it.total / totalAllKebutuhan * 100) : 0;
         return `
           <tr>
-            <td class="rank">${{idx + 1}}</td>
-            <td class="instansi-name">${{esc(it.name)}}</td>
-            <td><span class="skb-pill ${{it.skbType}}" title="${{esc(it.skbDetail)}}">${{esc(it.skbLabel)}}</span></td>
-            <td class="num"><span class="kebutuhan-pill ${{it.total >= 200 ? 'high' : ''}}">${{fmtNum(it.total)}}</span></td>
-            <td class="num">${{fmtNum(it.count)}}</td>
-            <td class="num">${{fmtNum(it.maxSingle)}}</td>
-            <td class="num salary">${{fmtRp(it.maxGaji)}}</td>
-            <td title="${{fmtNum(it.total)}} dari ${{fmtNum(totalAllKebutuhan)}} total kebutuhan">
-              <div class="inst-bar-bg"><div class="inst-bar-fill" style="width:${{pct.toFixed(1)}}%"></div></div>
-              <div style="font-size:0.74rem;color:var(--muted);margin-top:2px;">${{pct.toFixed(1)}}%</div>
+            <td class="rank">${idx + 1}</td>
+            <td class="instansi-name">${esc(it.name)}</td>
+            <td><span class="skb-pill ${it.skbType}" title="${esc(it.skbDetail)}">${esc(it.skbLabel)}</span></td>
+            <td class="num"><span class="kebutuhan-pill ${it.total >= 200 ? 'high' : ''}">${fmtNum(it.total)}</span></td>
+            <td class="num">${fmtNum(it.count)}</td>
+            <td class="num">${fmtNum(it.maxSingle)}</td>
+            <td class="num salary">${fmtRp(it.maxGaji)}</td>
+            <td title="${fmtNum(it.total)} dari ${fmtNum(totalAllKebutuhan)} total kebutuhan">
+              <div class="inst-bar-bg"><div class="inst-bar-fill" style="width:${pct.toFixed(1)}%"></div></div>
+              <div style="font-size:0.74rem;color:var(--muted);margin-top:2px;">${pct.toFixed(1)}%</div>
             </td>
-            <td><button class="btn" onclick="filterByInstansi('${{esc(it.name).replace(/'/g, "\\\\'")}}')">Lihat</button></td>
+            <td><button class="btn" onclick="filterByInstansi('${esc(it.name).replace(/'/g, "\\\\'")}')">Lihat</button></td>
           </tr>
         `;
-      }}).join('');
+      }).join('');
 
       applyFilters();
-    }}
+    }
 
-    function applyFilters() {{
+    function applyFilters() {
       const q = state.q.trim().toLowerCase();
-      let list = ACTIVE_MAJOR_RECORDS.filter(r => {{
+      let list = ACTIVE_MAJOR_RECORDS.filter(r => {
         if (state.instansi.size > 0 && !state.instansi.has(r.instansi)) return false;
         if (state.skb.size > 0 && !state.skb.has(r.skbType)) return false;
         if (state.prov.size > 0 && !state.prov.has(r.provinsi)) return false;
         if (r.pendCount > state.maxPend) return false;
-        if (q) {{
-          const hay = (r.instansi + ' ' + r.jabatan + ' ' + r.lokasi + ' ' + r.provinsi + ' ' + r.jobdesc + ' ' + r.skbLabel + ' ' + r.skbDetail).toLowerCase();
+        if (q) {
+          const hay = (r.instansi + ' ' + r.jabatan + ' ' + r.lokasi + ' ' + r.provinsi + ' ' + JD_POOL[r.jdIdx] + ' ' + r.skbLabel).toLowerCase();
           if (!hay.includes(q)) return false;
-        }}
+        }
         return true;
-      }});
+      });
 
-      list.sort((a, b) => {{
-        switch (state.sort) {{
+      list.sort((a, b) => {
+        switch (state.sort) {
           case 'jumlah_desc': return b.jumlah - a.jumlah || b.gajiMax - a.gajiMax;
           case 'jumlah_asc': return a.jumlah - b.jumlah || b.gajiMax - a.gajiMax;
           case 'gaji_max_desc': return b.gajiMax - a.gajiMax || b.jumlah - a.jumlah;
@@ -1699,31 +1817,31 @@ html = f"""<!DOCTYPE html>
           case 'instansi_asc': return a.instansi.localeCompare(b.instansi) || b.jumlah - a.jumlah;
           case 'jabatan_asc': return a.jabatan.localeCompare(b.jabatan) || b.jumlah - a.jumlah;
           default: return b.jumlah - a.jumlah;
-        }}
-      }});
+        }
+      });
 
       currentFiltered = list;
       renderStats(list);
       renderTable(list);
-    }}
+    }
 
-    function renderStats(list) {{
+    function renderStats(list) {
       const totalK = list.reduce((s, r) => s + r.jumlah, 0);
       const uniqInst = new Set(list.map(r => r.instansi)).size;
       let topGaji = 0, topGajiInst = '-';
-      for (const r of list) {{
-        if (r.gajiMax > topGaji) {{ topGaji = r.gajiMax; topGajiInst = r.instansi; }}
-      }}
+      for (const r of list) {
+        if (r.gajiMax > topGaji) { topGaji = r.gajiMax; topGajiInst = r.instansi; }
+      }
       document.getElementById('statFormasi').textContent = fmtNum(list.length);
-      document.getElementById('statFormasiSub').textContent = `dari ${{fmtNum(ACTIVE_MAJOR_RECORDS.length)}} total formasi`;
+      document.getElementById('statFormasiSub').textContent = `dari ${fmtNum(ACTIVE_MAJOR_RECORDS.length)} formasi jurusan terpilih`;
       document.getElementById('statKebutuhan').textContent = fmtNum(totalK);
-      document.getElementById('statKebutuhanSub').textContent = `dari ${{fmtNum(totalAllKebutuhan)}} total kebutuhan`;
+      document.getElementById('statKebutuhanSub').textContent = `dari ${fmtNum(totalAllKebutuhan)} kebutuhan jurusan terpilih`;
       document.getElementById('statInstansi').textContent = fmtNum(uniqInst);
       document.getElementById('statMaxGaji').textContent = topGaji ? fmtRp(topGaji) : '-';
       document.getElementById('statMaxGajiSub').textContent = topGajiInst;
-    }}
+    }
 
-    function renderTable(list) {{
+    function renderTable(list) {
       const total = list.length;
       const maxPage = Math.max(1, Math.ceil(total / state.pageSize));
       if (state.page > maxPage) state.page = maxPage;
@@ -1732,124 +1850,132 @@ html = f"""<!DOCTYPE html>
       const slice = list.slice(start, end);
 
       document.getElementById('resultInfo').textContent = total
-        ? `Menampilkan ${{fmtNum(start + 1)}}–${{fmtNum(end)}} dari ${{fmtNum(total)}} formasi`
+        ? `Menampilkan ${fmtNum(start + 1)}–${fmtNum(end)} dari ${fmtNum(total)} formasi`
         : 'Tidak ada formasi yang cocok dengan filter.';
 
       const tbody = document.getElementById('tbody');
-      if (!slice.length) {{
+      if (!slice.length) {
         tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:32px;color:var(--muted);">Tidak ada data ditemukan.</td></tr>';
-      }} else {{
-        tbody.innerHTML = slice.map((r, i) => {{
+      } else {
+        tbody.innerHTML = slice.map((r, i) => {
           const rank = start + i + 1;
           const pendCls = r.pendCount <= 5 ? 'focused' : (r.pendCount >= 20 ? 'broad' : '');
           return `
             <tr>
-              <td class="rank">${{rank}}</td>
-              <td class="num"><span class="kebutuhan-pill ${{r.jumlah >= 30 ? 'high' : ''}}">${{fmtNum(r.jumlah)}}</span></td>
-              <td class="instansi-name">${{esc(r.instansi)}}</td>
-              <td><span class="skb-pill ${{r.skbType}}" title="${{esc(r.skbDetail)}}">${{esc(r.skbLabel)}}</span></td>
+              <td class="rank">${rank}</td>
+              <td class="num"><span class="kebutuhan-pill ${r.jumlah >= 30 ? 'high' : ''}">${fmtNum(r.jumlah)}</span></td>
+              <td class="instansi-name">${esc(r.instansi)}</td>
+              <td><span class="skb-pill ${r.skbType}" title="${esc(r.skbDetail)}">${esc(r.skbLabel)}</span></td>
               <td>
-                <div class="jabatan-title">${{esc(r.jabatan)}}</div>
-                <div class="lokasi-text">${{esc(r.lokasi)}}</div>
-                <span class="prov-tag">📍 ${{esc(r.provinsi)}}</span>
+                <div class="jabatan-title">${esc(r.jabatan)}</div>
+                <div class="lokasi-text">${esc(r.lokasi)}</div>
+                <span class="prov-tag">📍 ${esc(r.provinsi)}</span>
               </td>
-              <td class="num salary">${{fmtRpShort(r.gajiMin)}} – ${{fmtRpShort(r.gajiMax)}}</td>
-              <td class="num"><span class="pend-badge ${{pendCls}}" title="Jumlah kualifikasi pendidikan yang diterima pada formasi ini">${{r.pendCount}} jurusan</span></td>
-              <td><button class="btn" onclick="openModal('${{esc(r.id)}}')">Detail</button></td>
+              <td class="num salary">${fmtRpShort(r.gajiMin)} – ${fmtRpShort(r.gajiMax)}</td>
+              <td class="num"><span class="pend-badge ${pendCls}" title="Jumlah kualifikasi pendidikan yang diterima pada formasi ini">${r.pendCount} jurusan</span></td>
+              <td><button class="btn" onclick="openModal('${esc(r.id)}')">Detail</button></td>
             </tr>
           `;
-        }}).join('');
-      }}
+        }).join('');
+      }
 
-      document.getElementById('pageInfo').textContent = `Halaman ${{state.page}} dari ${{maxPage}}`;
+      document.getElementById('pageInfo').textContent = `Halaman ${state.page} dari ${maxPage}`;
       document.getElementById('btnPrev').disabled = state.page <= 1;
       document.getElementById('btnNext').disabled = state.page >= maxPage;
-    }}
+    }
 
-    window.filterByInstansi = function(name) {{
+    window.filterByInstansi = function(name) {
       state.instansi = new Set([name]);
       state.page = 1;
       renderInstansiMultiSelect();
       switchTab('table');
       applyFilters();
-    }};
+    };
 
-    window.openModal = function(id) {{
+    window.openModal = function(id) {
       const r = ALL_RECORDS.find(x => x.id === id);
       if (!r) return;
-      const activeMajorNorm = getMajorLabel(state.major).toUpperCase().replace(/\s+/g, ' ');
       document.getElementById('mJabatan').textContent = r.jabatan;
       document.getElementById('mInstansi').textContent = r.instansi;
       document.getElementById('mGrid').innerHTML = `
-        <div class="detail-box"><div class="lbl">Kebutuhan</div><div class="val">${{fmtNum(r.jumlah)}} orang</div></div>
-        <div class="detail-box"><div class="lbl">Penghasilan</div><div class="val">${{fmtRp(r.gajiMin)}} – ${{fmtRp(r.gajiMax)}}</div></div>
-        <div class="detail-box"><div class="lbl">Rentang Usia</div><div class="val">${{r.usiaMin ?? '-'}} – ${{r.usiaMax ?? '-'}} tahun</div></div>
-        <div class="detail-box"><div class="lbl">Provinsi</div><div class="val">${{esc(r.provinsi)}}</div></div>
-        <div class="detail-box"><div class="lbl">Jurusan Diterima</div><div class="val">${{r.pendCount}} jurusan</div></div>
+        <div class="detail-box"><div class="lbl">Kebutuhan</div><div class="val">${fmtNum(r.jumlah)} orang</div></div>
+        <div class="detail-box"><div class="lbl">Penghasilan</div><div class="val">${fmtRp(r.gajiMin)} – ${fmtRp(r.gajiMax)}</div></div>
+        <div class="detail-box"><div class="lbl">Rentang Usia</div><div class="val">${r.usiaMin ?? '-'} – ${r.usiaMax ?? '-'} tahun</div></div>
+        <div class="detail-box"><div class="lbl">Provinsi</div><div class="val">${esc(r.provinsi)}</div></div>
+        <div class="detail-box"><div class="lbl">Jurusan Diterima</div><div class="val">${r.pendCount} jurusan</div></div>
       `;
       document.getElementById('mSkbBox').innerHTML = `
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
           <strong>Jenis Tes SKB:</strong>
-          <span class="skb-pill ${{r.skbType}}">${{esc(r.skbLabel)}}</span>
+          <span class="skb-pill ${r.skbType}">${esc(r.skbLabel)}</span>
         </div>
-        <div style="color:#334155;">${{esc(r.skbDetail)}}</div>
+        <div style="color:#334155;">${esc(r.skbDetail)}</div>
         <div style="font-size:0.76rem;color:var(--muted);margin-top:6px;">* Sumber: rangkuman pengumuman CPNS 2026 dari internet — tetap pastikan di PDF pengumuman resmi instansi.</div>
       `;
       document.getElementById('mLokasi').textContent = r.lokasi || '-';
-      document.getElementById('mJobdesc').textContent = r.jobdesc || '-';
-      document.getElementById('mPendTitle').textContent = `Kualifikasi Pendidikan (${{r.pendCount}})`;
-      document.getElementById('mPendList').innerHTML = r.pend.map(p => {{
-        const hl = p.toUpperCase().replace(/\s+/g, ' ') === activeMajorNorm;
-        return `<span class="chip ${{hl ? 'highlight' : ''}}">${{esc(p)}}</span>`;
-      }}).join('');
+      document.getElementById('mJobdesc').textContent = JD_POOL[r.jdIdx] || '-';
+      document.getElementById('mPendTitle').textContent = `Kualifikasi Pendidikan (${r.pendCount})`;
+      document.getElementById('mPendList').innerHTML = r.pendIds.map(pid => {
+        const hl = state.majors.has(pid);
+        return `<span class="chip ${hl ? 'highlight' : ''}">${esc(PEND_POOL[pid])}</span>`;
+      }).join('');
       const sUl = document.getElementById('mSyarat');
-      sUl.innerHTML = r.syarat.length
-        ? r.syarat.map(idx => {{
-            const [nama, mand] = SYARAT[idx];
-            return `<li>${{esc(nama)}} ${{mand ? '<strong style="color:var(--primary-dark);">(Wajib)</strong>' : ''}}</li>`;
-          }}).join('')
+      sUl.innerHTML = r.syaratIds.length
+        ? r.syaratIds.map(idx => {
+            const [nama, mand] = SY_POOL[idx];
+            return `<li>${esc(nama)} ${mand ? '<strong style="color:var(--primary-dark);">(Wajib)</strong>' : ''}</li>`;
+          }).join('')
         : '<li>Tidak ada data persyaratan tambahan.</li>';
       document.getElementById('modalBackdrop').classList.add('open');
-    }};
+    };
 
-    function closeModal() {{
-      document.getElementById('modalBackdrop').classList.remove('open');
-    }}
+    function closeModal() { document.getElementById('modalBackdrop').classList.remove('open'); }
     document.getElementById('mClose').addEventListener('click', closeModal);
-    document.getElementById('modalBackdrop').addEventListener('click', e => {{
-      if (e.target === e.currentTarget) closeModal();
-    }});
-    document.addEventListener('keydown', e => {{ if (e.key === 'Escape') {{ closeModal(); closeAllMultiSelects(); }} }});
+    document.getElementById('modalBackdrop').addEventListener('click', e => { if (e.target === e.currentTarget) closeModal(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeModal(); closeAllMultiSelects(); } });
 
-    function switchTab(name) {{
+    function switchTab(name) {
       document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
       document.getElementById('viewTable').classList.toggle('hidden', name !== 'table');
       document.getElementById('viewInstansi').classList.toggle('hidden', name !== 'instansi');
-    }}
+    }
     document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
 
-    document.getElementById('q').addEventListener('input', e => {{ state.q = e.target.value; state.page = 1; applyFilters(); }});
-    document.getElementById('fSort').addEventListener('change', e => {{ state.sort = e.target.value; state.page = 1; applyFilters(); }});
-    document.getElementById('fMaxPend').addEventListener('change', e => {{ state.maxPend = Number(e.target.value); state.page = 1; applyFilters(); }});
-    document.getElementById('pageSize').addEventListener('change', e => {{ state.pageSize = Number(e.target.value); state.page = 1; applyFilters(); }});
-    document.getElementById('btnPrev').addEventListener('click', () => {{ if (state.page > 1) {{ state.page--; renderTable(currentFiltered); window.scrollTo({{top: 0, behavior: 'smooth'}}); }} }});
-    document.getElementById('btnNext').addEventListener('click', () => {{ state.page++; renderTable(currentFiltered); window.scrollTo({{top: 0, behavior: 'smooth'}}); }});
+    let searchTimer = null;
+    document.getElementById('q').addEventListener('input', e => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => { state.q = e.target.value; state.page = 1; applyFilters(); }, 120);
+    });
+    document.getElementById('fSort').addEventListener('change', e => { state.sort = e.target.value; state.page = 1; applyFilters(); });
+    document.getElementById('fMaxPend').addEventListener('change', e => { state.maxPend = Number(e.target.value); state.page = 1; applyFilters(); });
+    document.getElementById('pageSize').addEventListener('change', e => { state.pageSize = Number(e.target.value); state.page = 1; applyFilters(); });
+    document.getElementById('btnPrev').addEventListener('click', () => { if (state.page > 1) { state.page--; renderTable(currentFiltered); window.scrollTo({top: 0, behavior: 'smooth'}); } });
+    document.getElementById('btnNext').addEventListener('click', () => { state.page++; renderTable(currentFiltered); window.scrollTo({top: 0, behavior: 'smooth'}); });
 
-    document.getElementById('btnReset').addEventListener('click', () => {{
-      state = {{ ...state, q: '', instansi: new Set(), skb: new Set(), prov: new Set(), sort: 'jumlah_desc', maxPend: 999, page: 1 }};
+    document.getElementById('btnReset').addEventListener('click', () => {
+      state = {
+        ...state,
+        q: '',
+        instansi: new Set(),
+        skb: new Set(),
+        prov: new Set(),
+        sort: 'jumlah_desc',
+        maxPend: 9999,
+        page: 1
+      };
       document.getElementById('q').value = '';
       document.getElementById('msInstansiSearch').value = '';
       document.getElementById('msProvSearch').value = '';
       document.getElementById('fSort').value = 'jumlah_desc';
-      document.getElementById('fMaxPend').value = '999';
+      document.getElementById('fMaxPend').value = '9999';
       renderInstansiMultiSelect();
       renderSkbMultiSelect();
       renderProvMultiSelect();
       applyFilters();
-    }});
+    });
 
-    document.querySelectorAll('thead th[data-sort]').forEach(th => {{
-      th.addEventListener('click', () => {{
+    document.querySelectorAll('thead th[data-sort]').forEach(th => {
+      th.addEventListener('click', () => {
         const k = th.dataset.sort;
         if (k === 'jumlah') state.sort = state.sort === 'jumlah_desc' ? 'jumlah_asc' : 'jumlah_desc';
         else if (k === 'gaji_max') state.sort = 'gaji_max_desc';
@@ -1859,37 +1985,35 @@ html = f"""<!DOCTYPE html>
         document.getElementById('fSort').value = state.sort;
         state.page = 1;
         applyFilters();
-      }});
-    }});
+      });
+    });
 
-    document.getElementById('btnCsv').addEventListener('click', () => {{
+    document.getElementById('btnCsv').addEventListener('click', () => {
       const cols = ['Rank', 'Kebutuhan', 'Instansi', 'Jenis SKB', 'Keterangan SKB', 'Nama Jabatan', 'Provinsi', 'Lokasi Formasi', 'Penghasilan Min', 'Penghasilan Max', 'Usia Min', 'Usia Max', 'Jumlah Jurusan', 'Pendidikan'];
       const csvEsc = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
       const rows = [cols.map(csvEsc).join(',')];
-      currentFiltered.forEach((r, idx) => {{
+      currentFiltered.forEach((r, idx) => {
         rows.push([
           idx + 1, r.jumlah, r.instansi, r.skbLabel, r.skbDetail, r.jabatan, r.provinsi, r.lokasi,
           r.gajiMin, r.gajiMax, r.usiaMin ?? '', r.usiaMax ?? '',
-          r.pendCount, r.pend.join(' | ')
+          r.pendCount, r.pendIds.map(pid => PEND_POOL[pid]).join(' | ')
         ].map(csvEsc).join(','));
-      }});
-      const slug = state.major === 'TI' ? 's1-teknik-informatika' : 's1-sistem-informasi';
-      const blob = new Blob(['\\uFEFF' + rows.join('\\r\\n')], {{ type: 'text/csv;charset=utf-8;' }});
+      });
+      const blob = new Blob(['\\uFEFF' + rows.join('\\r\\n')], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `cpns-2026-umum-${{slug}}.csv`;
+      a.download = 'cpns-2026-umum-formasi.csv';
       a.click();
       URL.revokeObjectURL(url);
-    }});
+    });
 
-    rebuildForMajor();
+    rebuildForMajors();
   </script>
 </body>
 </html>
 """
 
-with open(OUT, "w", encoding="utf-8") as f:
-    f.write(html)
 
-print(f"Wrote {OUT} ({len(html):,} bytes) with {len(records)} unique records.")
+if __name__ == "__main__":
+    main()
