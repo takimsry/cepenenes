@@ -138,36 +138,36 @@
     .major-ms {
       min-width: 300px;
       flex: 1;
-      max-width: 480px;
+      max-width: 520px;
     }
-    .major-chips {
+    .ss-item {
+      width: 100%;
+      border: none;
+      background: transparent;
       display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
       align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 7px;
+      cursor: pointer;
+      font-size: 0.83rem;
+      text-align: left;
+      color: var(--text);
     }
-    .major-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 4px 10px;
-      border-radius: 999px;
+    .ss-item:hover { background: var(--surface-2); }
+    .ss-item.active {
       background: var(--primary-soft);
       color: var(--primary-dark);
-      font-size: 0.78rem;
       font-weight: 700;
     }
-    .major-chip button {
-      border: none;
-      background: none;
-      color: var(--primary-dark);
-      cursor: pointer;
-      padding: 0 2px;
-      font-size: 0.85rem;
-      line-height: 1;
-      font-weight: 700;
+    .ss-item-meta {
+      font-size: 0.74rem;
+      color: var(--muted);
+      white-space: nowrap;
+      flex-shrink: 0;
     }
-    .major-chip button:hover { color: var(--danger); }
+    .ss-item.active .ss-item-meta { color: var(--primary-dark); }
 
     .stats {
       display: grid;
@@ -673,7 +673,6 @@
         <div class="ms-wrap major-ms" id="msMajor">
           <button type="button" class="ms-trigger" aria-haspopup="listbox" aria-expanded="false">
             <span class="ms-trigger-text" id="msMajorText">Pilih jurusan...</span>
-            <span class="ms-count hidden" id="msMajorCount"></span>
             <span class="ms-caret">▼</span>
           </button>
           <div class="ms-panel">
@@ -688,7 +687,6 @@
             <div class="ms-hint hidden" id="msMajorHint"></div>
           </div>
         </div>
-        <div class="major-chips" id="majorChips"></div>
       </div>
       <div class="tabs">
         <button class="tab active" data-tab="table">Daftar Formasi</button>
@@ -978,7 +976,7 @@
     ];
 
     let state = {
-      majors: new Set(defaultMajorId >= 0 ? [defaultMajorId] : []),
+      majorId: defaultMajorId >= 0 ? defaultMajorId : null,
       q: '',
       instansi: new Set(),
       skb: new Set(),
@@ -1021,21 +1019,20 @@
     });
     document.addEventListener('click', () => closeAllMultiSelects());
 
-    // --- Major Multi-Select ---
-    function renderMajorMultiSelect() {
+    // --- Major Searchable Single-Select ---
+    function renderMajorSelect() {
       const searchQ = (document.getElementById('msMajorSearch').value || '').trim().toLowerCase();
       const listEl = document.getElementById('msMajorList');
       const hintEl = document.getElementById('msMajorHint');
 
-      // Pin selected items at top when not searching, or match query
       let matches;
       if (searchQ) {
         const terms = searchQ.split(/\s+/).filter(Boolean);
         matches = MAJOR_LIST.filter(m => terms.every(t => m.low.includes(t)));
       } else {
-        const selected = MAJOR_LIST.filter(m => state.majors.has(m.id));
-        const rest = MAJOR_LIST.filter(m => !state.majors.has(m.id));
-        matches = selected.concat(rest);
+        matches = state.majorId !== null
+          ? MAJOR_LIST.filter(m => m.id === state.majorId).concat(MAJOR_LIST.filter(m => m.id !== state.majorId))
+          : MAJOR_LIST;
       }
 
       const LIMIT = 80;
@@ -1044,24 +1041,26 @@
         listEl.innerHTML = '<div style="padding:12px;text-align:center;font-size:0.8rem;color:var(--muted);">Tidak ada jurusan cocok.</div>';
         hintEl.classList.add('hidden');
       } else {
-        listEl.innerHTML = slice.map(m => {
-          const checked = state.majors.has(m.id) ? 'checked' : '';
+        const allOption = !searchQ
+          ? `<button type="button" class="ss-item ${state.majorId === null ? 'active' : ''}" data-id="">
+               <span>${state.majorId === null ? '✓ ' : ''}Semua Jurusan</span>
+               <span class="ss-item-meta">${fmtNum(ALL_RECORDS.length)} formasi</span>
+             </button>`
+          : '';
+        listEl.innerHTML = allOption + slice.map(m => {
+          const isActive = state.majorId === m.id;
           return `
-            <label class="ms-item">
-              <input type="checkbox" value="${m.id}" ${checked} />
-              <div class="ms-item-body">
-                <div class="ms-item-title">${esc(m.name)}</div>
-                <div class="ms-item-sub"><span>${fmtNum(m.count)} formasi</span></div>
-              </div>
-            </label>
+            <button type="button" class="ss-item ${isActive ? 'active' : ''}" data-id="${m.id}">
+              <span>${isActive ? '✓ ' : ''}${esc(m.name)}</span>
+              <span class="ss-item-meta">${fmtNum(m.count)} formasi</span>
+            </button>
           `;
         }).join('');
-        listEl.querySelectorAll('input[type="checkbox"]').forEach(cb => {
-          cb.addEventListener('change', () => {
-            const id = Number(cb.value);
-            if (cb.checked) state.majors.add(id);
-            else state.majors.delete(id);
+        listEl.querySelectorAll('.ss-item').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.majorId = btn.dataset.id === '' ? null : Number(btn.dataset.id);
             state.page = 1;
+            closeAllMultiSelects();
             rebuildForMajors();
           });
         });
@@ -1072,43 +1071,22 @@
           hintEl.classList.add('hidden');
         }
       }
-      updateMajorTriggerAndChips();
+      updateMajorTrigger();
     }
 
-    function updateMajorTriggerAndChips() {
+    function updateMajorTrigger() {
       const txt = document.getElementById('msMajorText');
-      const cnt = document.getElementById('msMajorCount');
-      const chips = document.getElementById('majorChips');
-      const n = state.majors.size;
-      if (n === 0) {
-        txt.textContent = `Semua Jurusan (${fmtNum(MAJOR_LIST.length)})`;
-        cnt.classList.add('hidden');
-        chips.innerHTML = '';
-      } else {
-        const names = Array.from(state.majors).map(id => ({ id, name: PEND_POOL[id] }));
-        txt.textContent = n === 1 ? names[0].name : `${n} Jurusan dipilih`;
-        cnt.textContent = String(n);
-        cnt.classList.remove('hidden');
-        chips.innerHTML = names.map(item => `
-          <span class="major-chip">
-            ${esc(item.name)}
-            <button type="button" title="Hapus" onclick="removeMajor(${item.id})">✕</button>
-          </span>
-        `).join('');
-      }
+      txt.textContent = state.majorId === null
+        ? `Semua Jurusan (${fmtNum(MAJOR_LIST.length)})`
+        : PEND_POOL[state.majorId];
     }
 
-    window.removeMajor = function(id) {
-      state.majors.delete(id);
-      state.page = 1;
-      rebuildForMajors();
-    };
-
-    document.getElementById('msMajorSearch').addEventListener('input', () => renderMajorMultiSelect());
+    document.getElementById('msMajorSearch').addEventListener('input', () => renderMajorSelect());
     document.getElementById('msMajorClear').addEventListener('click', () => {
-      state.majors.clear();
+      state.majorId = null;
       document.getElementById('msMajorSearch').value = '';
       state.page = 1;
+      closeAllMultiSelects();
       rebuildForMajors();
     });
 
@@ -1307,26 +1285,20 @@
     });
 
     function rebuildForMajors() {
-      renderMajorMultiSelect();
+      renderMajorSelect();
 
-      if (state.majors.size === 0) {
+      if (state.majorId === null) {
         ACTIVE_MAJOR_RECORDS = ALL_RECORDS;
       } else {
-        // Expand selected majors to also match "<JENJANG> SEMUA JURUSAN" (official SSCASN logic)
-        const targetIds = new Set(state.majors);
-        const semuaJenjangsSelected = new Set();
-        for (const id of state.majors) {
-          const { jenjang, jurusan } = parsePend(PEND_POOL[id]);
-          if (jurusan === 'SEMUA JURUSAN') {
-            semuaJenjangsSelected.add(jenjang);
-          } else if (semuaByJenjang.has(jenjang)) {
-            targetIds.add(semuaByJenjang.get(jenjang));
-          }
-        }
-        if (semuaJenjangsSelected.size > 0) {
+        // Expand selected major to also match "<JENJANG> SEMUA JURUSAN" (official SSCASN logic)
+        const targetIds = new Set([state.majorId]);
+        const { jenjang, jurusan } = parsePend(PEND_POOL[state.majorId]);
+        if (jurusan === 'SEMUA JURUSAN') {
           PEND_POOL.forEach((p, idx) => {
-            if (semuaJenjangsSelected.has(parsePend(p).jenjang)) targetIds.add(idx);
+            if (parsePend(p).jenjang === jenjang) targetIds.add(idx);
           });
+        } else if (semuaByJenjang.has(jenjang)) {
+          targetIds.add(semuaByJenjang.get(jenjang));
         }
         ACTIVE_MAJOR_RECORDS = ALL_RECORDS.filter(r => r.pendIds.some(pid => targetIds.has(pid)));
       }
@@ -1518,7 +1490,7 @@
       document.getElementById('mJobdesc').textContent = JD_POOL[r.jdIdx] || '-';
       document.getElementById('mPendTitle').textContent = `Kualifikasi Pendidikan (${r.pendCount})`;
       document.getElementById('mPendList').innerHTML = r.pendIds.map(pid => {
-        const hl = state.majors.has(pid);
+        const hl = state.majorId === pid;
         return `<span class="chip ${hl ? 'highlight' : ''}">${esc(PEND_POOL[pid])}</span>`;
       }).join('');
       const sUl = document.getElementById('mSyarat');
