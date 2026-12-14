@@ -703,6 +703,44 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       border-radius: 999px;
       flex-shrink: 0;
     }
+    .ms-count.exclude {
+      background: var(--danger-soft);
+      color: var(--danger);
+    }
+    .ms-wrap.exclude-active .ms-trigger {
+      border-color: #fda4af;
+      background: #fff1f2;
+    }
+    .ms-mode {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+      background: #e2e8f0;
+      padding: 3px;
+      border-radius: 7px;
+    }
+    .ms-mode-btn {
+      border: none;
+      background: transparent;
+      padding: 5px 8px;
+      border-radius: 5px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: var(--muted);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .ms-mode-btn.active {
+      background: #fff;
+      color: var(--primary-dark);
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+    }
+    .ms-mode-btn.active.exclude {
+      color: var(--danger);
+    }
+    .ms-wrap.exclude-mode .ms-item input[type="checkbox"] {
+      accent-color: var(--danger);
+    }
     .ms-caret {
       font-size: 0.7rem;
       color: var(--muted);
@@ -1135,6 +1173,10 @@ HTML_TEMPLATE = """<!DOCTYPE html>
             </button>
             <div class="ms-panel">
               <div class="ms-head">
+                <div class="ms-mode" role="group" aria-label="Mode filter instansi">
+                  <button type="button" class="ms-mode-btn active" id="msInstModeInclude">Sertakan</button>
+                  <button type="button" class="ms-mode-btn exclude" id="msInstModeExclude">Kecualikan</button>
+                </div>
                 <input type="text" class="ms-search" id="msInstansiSearch" placeholder="Cari instansi..." />
                 <div class="ms-actions">
                   <button type="button" class="ms-link" id="msInstansiAll">Pilih Semua</button>
@@ -1377,6 +1419,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       majorId: defaultMajorId >= 0 ? defaultMajorId : null,
       q: '',
       instansi: new Set(),
+      instansiMode: 'include', // 'include' | 'exclude'
       skb: new Set(),
       prov: new Set(),
       sort: 'jumlah_desc',
@@ -1525,19 +1568,33 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     }
 
     function updateInstansiTrigger() {
+      const wrap = document.getElementById('msInstansi');
       const txt = document.getElementById('msInstansiText');
       const cnt = document.getElementById('msInstansiCount');
+      const btnInc = document.getElementById('msInstModeInclude');
+      const btnExc = document.getElementById('msInstModeExclude');
+      const isExc = state.instansiMode === 'exclude';
       const n = state.instansi.size;
+
+      btnInc.classList.toggle('active', !isExc);
+      btnExc.classList.toggle('active', isExc);
+      wrap.classList.toggle('exclude-mode', isExc);
+      wrap.classList.toggle('exclude-active', isExc && n > 0);
+      cnt.classList.toggle('exclude', isExc);
+
       if (n === 0) {
-        txt.textContent = `Semua Instansi (${ACTIVE_INST_LIST.length})`;
+        txt.textContent = isExc
+          ? `Kecualikan Instansi (0)`
+          : `Semua Instansi (${ACTIVE_INST_LIST.length})`;
         cnt.classList.add('hidden');
       } else if (n === 1) {
-        txt.textContent = Array.from(state.instansi)[0];
-        cnt.textContent = '1';
+        const only = Array.from(state.instansi)[0];
+        txt.textContent = isExc ? `Kecuali: ${only}` : only;
+        cnt.textContent = isExc ? '-1' : '1';
         cnt.classList.remove('hidden');
       } else {
-        txt.textContent = `${n} Instansi dipilih`;
-        cnt.textContent = String(n);
+        txt.textContent = isExc ? `Kecuali ${n} Instansi` : `${n} Instansi dipilih`;
+        cnt.textContent = isExc ? `-${n}` : String(n);
         cnt.classList.remove('hidden');
       }
     }
@@ -1635,6 +1692,22 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       }
     }
 
+    document.getElementById('msInstModeInclude').addEventListener('click', () => {
+      if (state.instansiMode !== 'include') {
+        state.instansiMode = 'include';
+        state.page = 1;
+        updateInstansiTrigger();
+        applyFilters();
+      }
+    });
+    document.getElementById('msInstModeExclude').addEventListener('click', () => {
+      if (state.instansiMode !== 'exclude') {
+        state.instansiMode = 'exclude';
+        state.page = 1;
+        updateInstansiTrigger();
+        applyFilters();
+      }
+    });
     document.getElementById('msInstansiSearch').addEventListener('input', () => renderInstansiMultiSelect());
     document.getElementById('msInstansiAll').addEventListener('click', () => {
       const searchQ = (document.getElementById('msInstansiSearch').value || '').trim().toLowerCase();
@@ -1768,7 +1841,11 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     function applyFilters() {
       const q = state.q.trim().toLowerCase();
       let list = ACTIVE_MAJOR_RECORDS.filter(r => {
-        if (state.instansi.size > 0 && !state.instansi.has(r.instansi)) return false;
+        if (state.instansi.size > 0) {
+          const has = state.instansi.has(r.instansi);
+          if (state.instansiMode === 'include' && !has) return false;
+          if (state.instansiMode === 'exclude' && has) return false;
+        }
         if (state.skb.size > 0 && !state.skb.has(r.skbType)) return false;
         if (state.prov.size > 0 && !state.prov.has(r.provinsi)) return false;
         if (r.pendCount > state.maxPend) return false;
@@ -1857,6 +1934,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     }
 
     window.filterByInstansi = function(name) {
+      state.instansiMode = 'include';
       state.instansi = new Set([name]);
       state.page = 1;
       renderInstansiMultiSelect();
@@ -1929,6 +2007,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         ...state,
         q: '',
         instansi: new Set(),
+        instansiMode: 'include',
         skb: new Set(),
         prov: new Set(),
         sort: 'jumlah_desc',
