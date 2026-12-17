@@ -167,6 +167,35 @@ SKB_INFO = {
     },
 }
 
+# Official BKN instansi-level applicant statistics per 15 Desember 2026 15:00 WIB
+# Format: instansi -> (pelamar, submit_or_None)
+BKN_STATS_DATE = "15 Des 2026 15:00 WIB"
+BKN_PELAMAR = {
+    "Kementerian Kehutanan": (258903, 141670),
+    "Kementerian Imigrasi dan Pemasyarakatan": (218606, 118994),
+    "Kementerian Hukum": (155774, 91522),
+    "Badan Pusat Statistik": (141033, 77351),
+    "Kementerian Hak Asasi Manusia": (118535, 69431),
+    "Kementerian Pertanian": (94978, 51910),
+    "Kementerian Pendidikan Dasar dan Menengah": (76019, 32109),
+    "Badan Pengawasan Keuangan dan Pembangunan": (69341, 38765),
+    "Mahkamah Agung RI": (68227, 23147),
+    "Badan Gizi Nasional": (64026, 29634),
+    "Kementerian Pendidikan Tinggi, Sains, dan Teknologi": (58245, None),
+    "Kementerian Koperasi": (52197, None),
+    "Kementerian Kelautan dan Perikanan": (47570, None),
+    "Badan Pemeriksa Keuangan": (44648, 21372),
+    "Kementerian Kesehatan": (40899, 20907),
+    "Kementerian Keuangan": (37242, 20076),
+    "Kementerian Agama": (29500, 16976),
+    "Badan Siber dan Sandi Negara": (21386, 4590),
+    "Kementerian Kependudukan Dan Pembangunan Keluarga/Badan Kependudukan Dan Keluarga Berencana Nasional": (19719, 9388),
+    "Kepolisian Negara": (15692, 6237),
+    "Kejaksaan Republik Indonesia": (8435, 2917),
+    "Kementerian Luar Negeri": (6436, 2395),
+    "Badan Intelijen Negara": (6070, 1340),
+}
+
 # Ordered from most specific (Papua provinces, Kepulauan, regional units) to general
 PROV_RULES = [
     ("Papua Barat Daya", [r"\bpapua barat daya\b", r"\bsorong\b", r"\braja ampat\b", r"\bmaybrat\b", r"\btambrauw\b"]),
@@ -288,6 +317,14 @@ def main():
 
     data = raw.get("data", [])
 
+    # Compute exact total kuota per instansi across ALL jenis_formasi in this event
+    inst_total_kuota = {}
+    for r in data:
+        if r.get("event_id") != target_event:
+            continue
+        nm = r.get("instansi") or ""
+        inst_total_kuota[nm] = inst_total_kuota.get(nm, 0) + int(r.get("jumlah") or 0)
+
     # Interning pools for compact data.js
     inst_pool, inst_idx = [], {}
     jab_pool, jab_idx = [], {}
@@ -312,8 +349,11 @@ def main():
                     "detail": "Belum terverifikasi — cek PDF pengumuman resmi instansi.",
                 },
             )
+            pelamar, submit = BKN_PELAMAR.get(name, (None, None))
+            tot_kuota = inst_total_kuota.get(name, 0)
+            rasio = round(pelamar / tot_kuota, 2) if (pelamar is not None and tot_kuota > 0) else None
             inst_idx[name] = len(inst_pool)
-            inst_pool.append([name, skb["type"], skb["label"], skb["detail"]])
+            inst_pool.append([name, skb["type"], skb["label"], skb["detail"], pelamar, submit, tot_kuota, rasio])
         return inst_idx[name]
 
     def intern_syarat(item):
@@ -371,6 +411,7 @@ def main():
             "event": TARGET_EVENT_NAME,
             "jenisFormasi": TARGET_JENIS,
             "defaultMajor": DEFAULT_MAJOR,
+            "bknStatsDate": BKN_STATS_DATE,
             "scrapedAt": datetime.now().strftime("%Y-%m-%d %H:%M"),
             "source": "https://sscasn.bkn.go.id/daftar-formasi/",
         },
@@ -974,6 +1015,27 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     .pend-badge.focused { background: var(--accent-soft); color: var(--accent); }
     .pend-badge.broad { background: var(--warn-soft); color: var(--warn); }
 
+    .ratio-pill {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 800;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+      cursor: help;
+    }
+    .ratio-pill.low { background: var(--accent-soft); color: var(--accent); }
+    .ratio-pill.mid { background: var(--warn-soft); color: var(--warn); }
+    .ratio-pill.high { background: var(--danger-soft); color: var(--danger); }
+    .ratio-sub {
+      font-size: 0.72rem;
+      color: var(--muted);
+      margin-top: 3px;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+
     .pagination {
       display: flex;
       flex-wrap: wrap;
@@ -1154,7 +1216,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     </div>
 
     <div class="note-banner">
-      <strong>Info Kategori SKB (Full CAT vs CAT + Non-CAT):</strong> Kategori ini dirangkum dari pengumuman &amp; referensi CPNS 2026 di internet (tidak berasal dari API SSCASN). Arahkan kursor ke badge SKB atau klik <strong>Detail</strong> untuk melihat rincian tes tambahan, dan selalu verifikasi kembali pada PDF pengumuman resmi instansi sebelum mendaftar.
+      <strong>Info Kategori SKB &amp; Rasio Persaingan:</strong> Kategori SKB dirangkum dari pengumuman CPNS 2026. <strong>Rasio Resmi Instansi</strong> dihitung dari data pelamar resmi BKN (<span id="metaBknDate"></span>) dibagi total kuota instansi; <strong>Perkiraan Rasio</strong> adalah estimasi per formasi berdasarkan rasio instansi, jumlah jurusan pesaing, dan lokasi (BKN tidak mempublikasikan pelamar per posisi).
     </div>
 
     <div id="viewTable">
@@ -1231,6 +1293,8 @@ HTML_TEMPLATE = """<!DOCTYPE html>
           <select id="fSort">
             <option value="jumlah_desc">Kebutuhan: Terbanyak → Terkecil</option>
             <option value="jumlah_asc">Kebutuhan: Terkecil → Terbanyak</option>
+            <option value="rasio_resmi_asc">Rasio Resmi Instansi: Terendah → Tertinggi</option>
+            <option value="rasio_est_asc">Perkiraan Rasio: Terendah → Tertinggi</option>
             <option value="gaji_max_desc">Gaji Max: Tertinggi → Terendah</option>
             <option value="gaji_min_desc">Gaji Min: Tertinggi → Terendah</option>
             <option value="pend_asc">Jurusan Pesaing: Paling Sedikit</option>
@@ -1271,6 +1335,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
               <th class="num" data-sort="jumlah">Kebutuhan</th>
               <th data-sort="instansi">Instansi</th>
               <th>Jenis SKB</th>
+              <th class="num" data-sort="rasio_resmi" title="Rasio Resmi Instansi (BKN) & Perkiraan Rasio per Formasi">Rasio (BKN / Est.)</th>
               <th data-sort="jabatan">Jabatan &amp; Lokasi Formasi</th>
               <th class="num" data-sort="gaji_max">Penghasilan (Rp)</th>
               <th class="num" data-sort="pend">Jurusan</th>
@@ -1298,10 +1363,11 @@ HTML_TEMPLATE = """<!DOCTYPE html>
               <th>#</th>
               <th>Instansi</th>
               <th>Jenis SKB</th>
-              <th class="num">Total Kebutuhan</th>
-              <th class="num">Jumlah Formasi</th>
-              <th class="num">Kebutuhan Terbesar</th>
-              <th class="num">Gaji Max Tertinggi</th>
+              <th class="num">Pelamar (BKN)</th>
+              <th class="num">Rasio Resmi (BKN)</th>
+              <th class="num">Kebutuhan (Filter)</th>
+              <th class="num">Formasi (Filter)</th>
+              <th class="num">Gaji Max</th>
               <th>Porsi Kuota</th>
               <th>Aksi</th>
             </tr>
@@ -1342,16 +1408,42 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       throw new Error('Missing window.__CPNS_DATA__');
     }
 
-    const INST_POOL = RAW.inst;   // [name, skbType, skbLabel, skbDetail]
+    const INST_POOL = RAW.inst;   // [name, skbType, skbLabel, skbDetail, pelamar, submit, totalKuota, rasioResmi]
     const JAB_POOL = RAW.jab;
     const PROV_POOL = RAW.prov;
     const PEND_POOL = RAW.pend;
     const JD_POOL = RAW.jd;
     const SY_POOL = RAW.sy;
 
+    // Precompute average competing majors per instansi for Perkiraan Rasio heuristic
+    const instPendSum = new Float64Array(INST_POOL.length);
+    const instRowCnt = new Int32Array(INST_POOL.length);
+    for (const x of RAW.r) {
+      instPendSum[x[1]] += x[10].length;
+      instRowCnt[x[1]] += 1;
+    }
+    const instAvgPend = INST_POOL.map((_, i) => (instRowCnt[i] ? instPendSum[i] / instRowCnt[i] : 5));
+
+    const HIGH_DEMAND_PROVS = new Set(['Pusat (DKI Jakarta)', 'DKI Jakarta', 'Jawa Barat', 'Banten', 'Jawa Tengah', 'DI Yogyakarta', 'Jawa Timur']);
+    const LOW_DEMAND_PROVS = new Set(['Papua', 'Papua Barat', 'Papua Barat Daya', 'Papua Selatan', 'Papua Tengah', 'Papua Pegunungan', 'Maluku', 'Maluku Utara', 'Nusa Tenggara Timur']);
+
+    function calcEstRatio(rasioResmi, pendCount, avgPend, prov) {
+      if (rasioResmi == null) return null;
+      const majorRatio = Math.log2(1 + Math.max(1, pendCount)) / Math.log2(1 + Math.max(1, avgPend));
+      const majorFactor = Math.min(1.65, Math.max(0.65, 0.7 + 0.3 * majorRatio));
+      let locFactor = 0.9;
+      if (HIGH_DEMAND_PROVS.has(prov)) locFactor = 1.15;
+      else if (prov === 'Nasional / Multi-Provinsi') locFactor = 1.0;
+      else if (LOW_DEMAND_PROVS.has(prov)) locFactor = 0.75;
+      return Math.round(rasioResmi * majorFactor * locFactor * 10) / 10;
+    }
+
     // Expand records into lightweight objects referencing pools
     const ALL_RECORDS = RAW.r.map(x => {
       const inst = INST_POOL[x[1]];
+      const prov = PROV_POOL[x[4]];
+      const pendCount = x[10].length;
+      const rasioResmi = inst[7];
       return {
         id: x[0],
         instIdx: x[1],
@@ -1359,16 +1451,21 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         skbType: inst[1],
         skbLabel: inst[2],
         skbDetail: inst[3],
+        instPelamar: inst[4],
+        instSubmit: inst[5],
+        instTotalKuota: inst[6],
+        rasioResmi,
+        rasioEst: calcEstRatio(rasioResmi, pendCount, instAvgPend[x[1]], prov),
         jabatan: JAB_POOL[x[2]],
         lokasi: x[3],
-        provinsi: PROV_POOL[x[4]],
+        provinsi: prov,
         jumlah: x[5],
         gajiMin: x[6],
         gajiMax: x[7],
         usiaMin: x[8],
         usiaMax: x[9],
         pendIds: x[10],
-        pendCount: x[10].length,
+        pendCount,
         jdIdx: x[11],
         syaratIds: x[12],
       };
@@ -1401,11 +1498,14 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     const fmtNum = n => new Intl.NumberFormat('id-ID').format(n || 0);
     const fmtRp = n => n ? 'Rp ' + fmtNum(n) : '-';
     const fmtRpShort = n => n ? (n / 1e6).toFixed(2).replace('.', ',') + ' jt' : '-';
+    const fmtRatio = r => r != null ? r.toFixed(1).replace('.', ',') + ' : 1' : '-';
+    const ratioCls = r => r == null ? '' : (r <= 15 ? 'low' : (r <= 40 ? 'mid' : 'high'));
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
     document.getElementById('metaEvent').textContent = RAW.meta.event;
     document.getElementById('metaJenis').textContent = 'Jenis: ' + RAW.meta.jenisFormasi;
     document.getElementById('metaTime').textContent = 'Diambil: ' + RAW.meta.scrapedAt;
+    document.getElementById('metaBknDate').textContent = RAW.meta.bknStatsDate || '15 Des 2026';
     document.getElementById('msMajorStats').textContent = `${fmtNum(MAJOR_LIST.length)} jurusan`;
 
     const instBody = document.getElementById('instBody');
@@ -1783,7 +1883,8 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         if (!instMap.has(r.instansi)) {
           instMap.set(r.instansi, {
             name: r.instansi, total: 0, count: 0, maxSingle: 0, maxGaji: 0,
-            skbType: r.skbType, skbLabel: r.skbLabel, skbDetail: r.skbDetail
+            skbType: r.skbType, skbLabel: r.skbLabel, skbDetail: r.skbDetail,
+            pelamar: r.instPelamar, submit: r.instSubmit, totalKuota: r.instTotalKuota, rasioResmi: r.rasioResmi
           });
         }
         const it = instMap.get(r.instansi);
@@ -1817,14 +1918,21 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 
       instBody.innerHTML = ACTIVE_INST_LIST.map((it, idx) => {
         const pct = totalAllKebutuhan ? (it.total / totalAllKebutuhan * 100) : 0;
+        const pelamarCell = it.pelamar != null
+          ? `<div style="font-weight:700;">${fmtNum(it.pelamar)}</div><div class="ratio-sub">${it.submit != null ? 'Submit: ' + fmtNum(it.submit) : 'Kuota tot: ' + fmtNum(it.totalKuota)}</div>`
+          : '-';
+        const rasioTitle = it.pelamar != null
+          ? `Resmi BKN (${RAW.meta.bknStatsDate}): ${fmtNum(it.pelamar)} pelamar ÷ ${fmtNum(it.totalKuota)} total kuota instansi`
+          : '';
         return `
           <tr>
             <td class="rank">${idx + 1}</td>
             <td class="instansi-name">${esc(it.name)}</td>
             <td><span class="skb-pill ${it.skbType}" title="${esc(it.skbDetail)}">${esc(it.skbLabel)}</span></td>
+            <td class="num">${pelamarCell}</td>
+            <td class="num"><span class="ratio-pill ${ratioCls(it.rasioResmi)}" title="${esc(rasioTitle)}">${fmtRatio(it.rasioResmi)}</span></td>
             <td class="num"><span class="kebutuhan-pill ${it.total >= 200 ? 'high' : ''}">${fmtNum(it.total)}</span></td>
             <td class="num">${fmtNum(it.count)}</td>
-            <td class="num">${fmtNum(it.maxSingle)}</td>
             <td class="num salary">${fmtRp(it.maxGaji)}</td>
             <td title="${fmtNum(it.total)} dari ${fmtNum(totalAllKebutuhan)} total kebutuhan">
               <div class="inst-bar-bg"><div class="inst-bar-fill" style="width:${pct.toFixed(1)}%"></div></div>
@@ -1860,6 +1968,8 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         switch (state.sort) {
           case 'jumlah_desc': return b.jumlah - a.jumlah || b.gajiMax - a.gajiMax;
           case 'jumlah_asc': return a.jumlah - b.jumlah || b.gajiMax - a.gajiMax;
+          case 'rasio_resmi_asc': return (a.rasioResmi ?? 99999) - (b.rasioResmi ?? 99999) || b.jumlah - a.jumlah;
+          case 'rasio_est_asc': return (a.rasioEst ?? 99999) - (b.rasioEst ?? 99999) || b.jumlah - a.jumlah;
           case 'gaji_max_desc': return b.gajiMax - a.gajiMax || b.jumlah - a.jumlah;
           case 'gaji_min_desc': return b.gajiMin - a.gajiMin || b.jumlah - a.jumlah;
           case 'pend_asc': return a.pendCount - b.pendCount || b.jumlah - a.jumlah;
@@ -1904,17 +2014,25 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 
       const tbody = document.getElementById('tbody');
       if (!slice.length) {
-        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:32px;color:var(--muted);">Tidak ada data ditemukan.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;padding:32px;color:var(--muted);">Tidak ada data ditemukan.</td></tr>';
       } else {
         tbody.innerHTML = slice.map((r, i) => {
           const rank = start + i + 1;
           const pendCls = r.pendCount <= 5 ? 'focused' : (r.pendCount >= 20 ? 'broad' : '');
+          const resmiTip = r.instPelamar != null
+            ? `Rasio Resmi Instansi (BKN ${RAW.meta.bknStatsDate}): ${fmtNum(r.instPelamar)} pelamar ÷ ${fmtNum(r.instTotalKuota)} total kuota`
+            : 'Data pelamar belum tersedia';
+          const estTip = `Perkiraan rasio per formasi (estimasi berbasis rasio instansi, ${r.pendCount} jurusan pesaing, & lokasi ${r.provinsi})`;
           return `
             <tr>
               <td class="rank">${rank}</td>
               <td class="num"><span class="kebutuhan-pill ${r.jumlah >= 30 ? 'high' : ''}">${fmtNum(r.jumlah)}</span></td>
               <td class="instansi-name">${esc(r.instansi)}</td>
               <td><span class="skb-pill ${r.skbType}" title="${esc(r.skbDetail)}">${esc(r.skbLabel)}</span></td>
+              <td class="num">
+                <span class="ratio-pill ${ratioCls(r.rasioResmi)}" title="${esc(resmiTip)}">${fmtRatio(r.rasioResmi)}</span>
+                <div class="ratio-sub" title="${esc(estTip)}">Est: ~${fmtRatio(r.rasioEst)}</div>
+              </td>
               <td>
                 <div class="jabatan-title">${esc(r.jabatan)}</div>
                 <div class="lokasi-text">${esc(r.lokasi)}</div>
@@ -1955,12 +2073,22 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         <div class="detail-box"><div class="lbl">Jurusan Diterima</div><div class="val">${r.pendCount} jurusan</div></div>
       `;
       document.getElementById('mSkbBox').innerHTML = `
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
           <strong>Jenis Tes SKB:</strong>
           <span class="skb-pill ${r.skbType}">${esc(r.skbLabel)}</span>
         </div>
         <div style="color:#334155;">${esc(r.skbDetail)}</div>
-        <div style="font-size:0.76rem;color:var(--muted);margin-top:6px;">* Sumber: rangkuman pengumuman CPNS 2026 dari internet — tetap pastikan di PDF pengumuman resmi instansi.</div>
+        <hr style="border:none;border-top:1px solid var(--border);margin:10px 0;" />
+        <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;">
+          <div><strong>Rasio Resmi Instansi (BKN):</strong> <span class="ratio-pill ${ratioCls(r.rasioResmi)}">${fmtRatio(r.rasioResmi)}</span></div>
+          <div><strong>Perkiraan Rasio Formasi:</strong> <span class="ratio-pill ${ratioCls(r.rasioEst)}">~${fmtRatio(r.rasioEst)}</span></div>
+        </div>
+        <div style="font-size:0.78rem;color:#334155;margin-top:6px;">
+          Pelamar instansi (${esc(RAW.meta.bknStatsDate)}): <strong>${r.instPelamar != null ? fmtNum(r.instPelamar) : '-'}</strong>
+          ${r.instSubmit != null ? ` (Sudah submit: <strong>${fmtNum(r.instSubmit)}</strong>)` : ''}
+          • Total kuota instansi: <strong>${fmtNum(r.instTotalKuota)}</strong>
+        </div>
+        <div style="font-size:0.74rem;color:var(--muted);margin-top:4px;">* BKN hanya merilis statistik pelamar tingkat instansi. Perkiraan rasio per formasi adalah estimasi (bukan angka resmi per jabatan).</div>
       `;
       document.getElementById('mLokasi').textContent = r.lokasi || '-';
       document.getElementById('mJobdesc').textContent = JD_POOL[r.jdIdx] || '-';
@@ -2029,6 +2157,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       th.addEventListener('click', () => {
         const k = th.dataset.sort;
         if (k === 'jumlah') state.sort = state.sort === 'jumlah_desc' ? 'jumlah_asc' : 'jumlah_desc';
+        else if (k === 'rasio_resmi') state.sort = state.sort === 'rasio_resmi_asc' ? 'rasio_est_asc' : 'rasio_resmi_asc';
         else if (k === 'gaji_max') state.sort = 'gaji_max_desc';
         else if (k === 'pend') state.sort = 'pend_asc';
         else if (k === 'instansi') state.sort = 'instansi_asc';
@@ -2040,12 +2169,14 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     });
 
     document.getElementById('btnCsv').addEventListener('click', () => {
-      const cols = ['Rank', 'Kebutuhan', 'Instansi', 'Jenis SKB', 'Keterangan SKB', 'Nama Jabatan', 'Provinsi', 'Lokasi Formasi', 'Penghasilan Min', 'Penghasilan Max', 'Usia Min', 'Usia Max', 'Jumlah Jurusan', 'Pendidikan'];
+      const cols = ['Rank', 'Kebutuhan', 'Instansi', 'Jenis SKB', 'Keterangan SKB', 'Pelamar Instansi (BKN)', 'Total Kuota Instansi', 'Rasio Resmi Instansi', 'Perkiraan Rasio', 'Nama Jabatan', 'Provinsi', 'Lokasi Formasi', 'Penghasilan Min', 'Penghasilan Max', 'Usia Min', 'Usia Max', 'Jumlah Jurusan', 'Pendidikan'];
       const csvEsc = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
       const rows = [cols.map(csvEsc).join(',')];
       currentFiltered.forEach((r, idx) => {
         rows.push([
-          idx + 1, r.jumlah, r.instansi, r.skbLabel, r.skbDetail, r.jabatan, r.provinsi, r.lokasi,
+          idx + 1, r.jumlah, r.instansi, r.skbLabel, r.skbDetail,
+          r.instPelamar ?? '', r.instTotalKuota ?? '', r.rasioResmi ?? '', r.rasioEst ?? '',
+          r.jabatan, r.provinsi, r.lokasi,
           r.gajiMin, r.gajiMax, r.usiaMin ?? '', r.usiaMax ?? '',
           r.pendCount, r.pendIds.map(pid => PEND_POOL[pid]).join(' | ')
         ].map(csvEsc).join(','));
